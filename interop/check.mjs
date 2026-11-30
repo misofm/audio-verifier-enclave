@@ -23,7 +23,7 @@ const load = (name) => import(pathToFileURL(requireApp.resolve(name)).href);
 
 const NETWORKS = {
   testnet: {
-    SEAL_PACKAGE: '0xc370c70e65b1aa16f429b90dc1ee7080fb4090ddb1b3c914adc32b8b430f0270',
+    SEAL_PACKAGE: '0x9f426c260927836fdccb8f0951bc4ab0d287c8966ef78ec63a34d3ad51c97a96',
     KEY_SERVER: '0xb012378c9f3799fb5b1a7083da74a4069e3c3f1c93de0b27212a5799ce1e1e98',
     AGGREGATOR: 'https://seal-aggregator-testnet.mystenlabs.com',
     PINNED_PK:
@@ -31,7 +31,7 @@ const NETWORKS = {
       '19bc7472422ffcaced0c921f43b4f192662deb294c0639dbf0e2d00ade5483bcae7c70b25f9c8a1d3d21130ce441febe',
   },
   mainnet: {
-    SEAL_PACKAGE: '0xe0262111397c8bfbef7ec8b785e249ce6b4eaf03c63cc4caf11b99fb38ebc0ec',
+    SEAL_PACKAGE: '0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e',
     KEY_SERVER: '0x686098f1439237fff9f36b99c7329683c22979d2005c2465cb891acb012a7595',
     AGGREGATOR: 'https://seal-aggregator-mainnet.mystenlabs.com',
     PINNED_PK:

@@ -24,7 +24,7 @@ pub mod testnet {
     /// owner) and `seal_approve_enclave` (an enclave holding the owner's grant for that master)
     /// guard every DEK: its original package ID, the namespace of every Seal identity.
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
-        "0xc370c70e65b1aa16f429b90dc1ee7080fb4090ddb1b3c914adc32b8b430f0270";
+        "0x9f426c260927836fdccb8f0951bc4ab0d287c8966ef78ec63a34d3ad51c97a96";
 
     /// The `EnclavePolicy<AUDIO_VERIFIER>` on testnet, named in every upload's HPKE `info`: the
     /// policy a client checked the upload key against.
@@ -55,7 +55,7 @@ pub mod mainnet {
     /// owner) and `seal_approve_enclave` (an enclave holding the owner's grant for that master)
     /// guard every DEK: its original package ID, the namespace of every Seal identity.
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
-        "0xe0262111397c8bfbef7ec8b785e249ce6b4eaf03c63cc4caf11b99fb38ebc0ec";
+        "0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e";
 
     /// The `EnclavePolicy<AUDIO_VERIFIER>` of `audio_verifier`
     /// `0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4` on mainnet, named in
