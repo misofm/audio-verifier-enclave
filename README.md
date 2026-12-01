@@ -55,6 +55,7 @@ The service serves HTTP on vsock port 3000. Errors are JSON `{ "error": code, "m
 {
   "audio": {
     "intent": 0, "timestamp_ms": 1795009433120,
+    "recording_id": "0x<64 hex>",
     "channels": 2, "bit_depth": 24, "sample_rate_hz": 48000,
     "samples_per_channel": "12000",
     "pcm_digest": "<64 hex>",
@@ -109,7 +110,7 @@ A client checks the key before encrypting to it: the signature, under `public_ke
 
 An upload is not resumed. The measurement, the encryption under the DEK and the file's BLAKE3 are one pass over the plaintext, held in one request; resuming would keep a half-measured job, up to 512 MiB of it, for a client that may not return, or move its state out of the enclave. A broken upload starts again from offset 0 with a fresh `/upload-key` and a fresh HPKE context, which costs at most the bytes already sent. The host's acknowledgements say how far it got.
 
-[`vectors/upload_key_intent.json`](vectors/upload_key_intent.json) holds a signed upload key from the seed `[7; 32]`, and [`vectors/upload_hpke.json`](vectors/upload_hpke.json) an upload sealed from fixed key material, which `@hpke/core`, the browser's HPKE, reproduces byte for byte; the boot self-test opens it. Its `policy` is testnet's in both images (`KNOWN_POLICY`): the self-test checks HPKE, not the pin.
+[`vectors/upload_key_intent.json`](vectors/upload_key_intent.json) holds a signed upload key from the seed `[7; 32]`, and [`vectors/upload_hpke.json`](vectors/upload_hpke.json) an upload sealed from fixed key material, which `@hpke/core`, the browser's HPKE, reproduces byte for byte; the boot self-test opens it. Its `policy` is a fixed constant in both images (`KNOWN_POLICY`): the self-test checks HPKE, not the pin.
 
 ## The encrypted master
 
@@ -126,8 +127,8 @@ An upload is not resumed. The measurement, the encryption under the DEK and the 
 
 | Pin | Testnet | Mainnet |
 |---|---|---|
-| `recording_master_access` (`RECORDING_MASTER_ACCESS_PACKAGE`) | `0x9f426c260927836fdccb8f0951bc4ab0d287c8966ef78ec63a34d3ad51c97a96` | `0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e` |
-| `EnclavePolicy<AUDIO_VERIFIER>` (`AUDIO_VERIFIER_POLICY`) | `0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
+| `recording_master_access` (`RECORDING_MASTER_ACCESS_PACKAGE`) | `0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0` | `0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e` |
+| `EnclavePolicy<AUDIO_VERIFIER>` (`AUDIO_VERIFIER_POLICY`) | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
 | Walrus shards (`WALRUS_N_SHARDS`) | 1,000 (system object `0x6c2547cb…f6af`, epoch 585) | 1,000 (system object `0x2134d527…ddd2`, epoch 44) |
 | Seal key server (`SEAL_KEY_SERVER`) | `0xb012378c9f3799fb5b1a7083da74a4069e3c3f1c93de0b27212a5799ce1e1e98`, 3-of-5 | `0x686098f1439237fff9f36b99c7329683c22979d2005c2465cb891acb012a7595`, 5-of-8 |
 | Its public key (`SEAL_KEY_SERVER_PK`) | `b8068e91…41febe` | `aa2bc42f…f91198` |
@@ -137,7 +138,7 @@ The pins are constants in [`crates/audio-verifier-enclave/src/master.rs`](crates
 
 The ciphertext is app-v2's `src/posts/tink.ts` format with 1 MiB segments in place of 64 KiB ones: its header (one length byte, 40, a 32-byte salt and a 7-byte nonce prefix), its key derivation and its per-segment nonces (`prefix ‖ u32be(index) ‖ last`) are the same. A browser decrypts it with that file once its `SEGMENT_BYTES` is a parameter. [`interop/`](interop) proves both directions of agreement with outside code (see [Test](#test)).
 
-Seal's identity names the Recording as well as the blob: blob IDs are public, so with the blob alone anyone could attach the same blob ID to their own Recording and pass the policy. The Recording ID is not in the signed payload; it is in the sealed DEK's own header, and the policy enforces it.
+Seal's identity names the Recording as well as the blob: blob IDs are public, so with the blob alone anyone could attach the same blob ID to their own Recording and pass the policy. The Recording ID is bound in the signed `AudioPayload` as well as in the sealed DEK's own header, and the policy enforces it.
 
 ## What is signed
 
@@ -146,6 +147,7 @@ Each message is Ed25519-signed with the enclave's per-boot key over `bcs(IntentM
 ```
 intent 0, verified on chain by audio_verifier::verify_audio:
   AudioPayload {
+    recording_id: address,       // 32 bytes, Recording the master is bound and sealed to
     channels: u8, bit_depth: u8, sample_rate_hz: u32, samples_per_channel: u64,
     pcm_digest: vector<u8>,      // 32 bytes, BLAKE3 of the decoded PCM
     channel_layout: vector<u8>,  // one speaker position per channel
@@ -176,7 +178,7 @@ No Move package consumes intent 2. An off-chain verifier rebuilds `MasterFilePay
 
 ## Use on Sui
 
-Publish the [`audio_verifier` Move package](https://github.com/misofm/framework/tree/main/audio_verifier), configure its enclave policy, and register an attested enclave. Store the ciphertext on Walrus (Miso's API does, from R2, checking the blob ID), then pass `audio`'s fields, `blob_id_u256` as the `blob_id`, the timestamp and the signature to `audio_verifier::audio_verifier::verify_audio(policy, channels, bit_depth, sample_rate_hz, samples_per_channel, pcm_digest, channel_layout, blob_id, sealed_dek, pk, timestamp_ms, signature)`, and attach the returned `Audio` to the Recording with `recording_master::add_master` in the same transaction. See its [README](https://github.com/misofm/framework/tree/main/audio_verifier) for the API and policy setup. On testnet, `audio_verifier` is `0x79cb3c048707800ea6219cf5f86ef22993837ccb912bba81035abc337e5454c0` and its `EnclavePolicy` `0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e`; on mainnet, `0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4` and `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e`.
+Publish the [`audio_verifier` Move package](https://github.com/misofm/framework/tree/main/audio_verifier), configure its enclave policy, and register an attested enclave. Store the ciphertext on Walrus (Miso's API does, from R2, checking the blob ID), then pass `audio`'s fields, `blob_id_u256` as the `blob_id`, the timestamp and the signature to `audio_verifier::audio_verifier::verify_audio(policy, recording_id, channels, bit_depth, sample_rate_hz, samples_per_channel, pcm_digest, channel_layout, blob_id, sealed_dek, pk, timestamp_ms, signature)`, and attach the returned `Audio` to the Recording with `recording_master::add_master` in the same transaction. See its [README](https://github.com/misofm/framework/tree/main/audio_verifier) for the API and policy setup. On testnet, `audio_verifier` is `0x106dbacc9ef3c4d3dc987b04f3c9798976ae32899f1bd145ef944f065515f360` and its `EnclavePolicy` `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f`; on mainnet, `0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4` and `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e`.
 
 ## Run in an enclave
 
@@ -208,9 +210,9 @@ NETWORK=mainnet WALRUS_PUBLISHER=<publisher URL> host/setup.sh out/mainnet/nitro
 
 | | Testnet | Mainnet |
 |---|---|---|
-| `POLICY` | `0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
-| `APP` | `0x79cb3c04…454c0::audio_verifier::AUDIO_VERIFIER` | `0x11f24c8c…c47e4::audio_verifier::AUDIO_VERIFIER` |
-| `ENCLAVE_PACKAGE` | `0x964846cf1950fc395f7fef6771b2e08f8b00f6871c1560e7dd0ddf1c75c6abb0` | `0x7914545ac251592310fd47fb3a70cdc2b30c233ca0e38b15b5494f30bb0df0ce` |
+| `POLICY` | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
+| `APP` | `0x106dbacc…5f360::audio_verifier::AUDIO_VERIFIER` | `0x11f24c8c…c47e4::audio_verifier::AUDIO_VERIFIER` |
+| `ENCLAVE_PACKAGE` | `0x5e8908d576c3df487e6de59a4d3782c76aa49371ba0fef2dfe0f8bc884384a22` | `0x7914545ac251592310fd47fb3a70cdc2b30c233ca0e38b15b5494f30bb0df0ce` |
 | `GRAPHQL` | `https://graphql.testnet.sui.io/graphql` | `https://graphql.mainnet.sui.io/graphql` |
 | `WALRUS_PUBLISHER` | `https://publisher.walrus-testnet.walrus.space` unless set | required: there is no public mainnet publisher, so name yours, as reachable from the instance |
 

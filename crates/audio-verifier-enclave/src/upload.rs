@@ -37,9 +37,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::mpsc, time::timeout};
 
 use crate::{
-    MAX_FILE_BYTES, Service,
-    master::{AUDIO_VERIFIER_POLICY, testnet},
-    measure, refuse, refuse_status,
+    MAX_FILE_BYTES, Service, master::AUDIO_VERIFIER_POLICY, measure, refuse, refuse_status,
 };
 
 /// Intent of the signed `IntentMessage<UploadKeyPayload>`: the enclave's upload key. Intents 0
@@ -185,9 +183,9 @@ pub fn policy_id() -> [u8; 32] {
     measure::object_id(AUDIO_VERIFIER_POLICY).expect("the pinned policy is an object ID")
 }
 
-/// The policy in `vectors/upload_hpke.json`'s `info`: testnet's, on either network, since the
+/// The fixed policy in `vectors/upload_hpke.json`'s `info`, on either network, since the
 /// self-test checks HPKE and not the pin.
-pub const KNOWN_POLICY: &str = testnet::AUDIO_VERIFIER_POLICY;
+pub const KNOWN_POLICY: &str = "0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e";
 
 /// `vectors/upload_hpke.json`: an upload of `miso master` in two frames, which `@hpke/core`
 /// seals byte for byte as the enclave expects.

@@ -206,7 +206,7 @@ where
         sealed_dek,
     } = sealed;
     let ctx = &service.ctx;
-    let payload = AudioPayload::new(facts, blob_id, sealed_dek);
+    let payload = AudioPayload::new(recording_id, facts, blob_id, sealed_dek);
     let signed = ctx
         .now()
         .and_then(|now| sign_measurement(ctx, now, payload, &file, ciphertext.len() as u64));

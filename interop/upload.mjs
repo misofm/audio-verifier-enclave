@@ -23,7 +23,7 @@ const { Effect } = await import(pathToFileURL(join(sdkDir, 'node_modules/effect/
 const { blake3 } = await import(pathToFileURL(join(sdkDir, 'node_modules/@noble/hashes/blake3.js')).href);
 
 const POLICIES = {
-  testnet: '0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e',
+  testnet: '0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f',
   mainnet: '0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e',
 };
 const NETWORK = process.env.NETWORK || 'testnet';

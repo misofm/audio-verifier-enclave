@@ -133,10 +133,12 @@ pub fn mem_total(meminfo: &str) -> Option<u64> {
 }
 
 /// BCS mirror of the Move `audio_verifier::audio_verifier::AudioPayload`, field for field: the
-/// facts of the decoded audio, its channel layout, and the encrypted master's blob ID and sealed
-/// DEK, signed under [`AUDIO_INTENT`].
+/// Recording it is bound to, the facts of the decoded audio, its channel layout, and the encrypted
+/// master's blob ID and sealed DEK, signed under [`AUDIO_INTENT`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioPayload {
+    /// The Recording the master is bound and sealed to: 32 raw bytes of the Move `address`.
+    pub recording_id: [u8; 32],
     /// Channel count.
     pub channels: u8,
     /// Bits per sample.
@@ -157,9 +159,15 @@ pub struct AudioPayload {
 }
 
 impl AudioPayload {
-    /// The payload of `facts`, encrypted to `blob_id` with `sealed_dek`.
-    pub fn new(facts: AudioFacts, blob_id: [u8; 32], sealed_dek: Vec<u8>) -> Self {
+    /// The payload of `facts` for `recording_id`, encrypted to `blob_id` with `sealed_dek`.
+    pub fn new(
+        recording_id: [u8; 32],
+        facts: AudioFacts,
+        blob_id: [u8; 32],
+        sealed_dek: Vec<u8>,
+    ) -> Self {
         Self {
+            recording_id,
             channels: facts.channels,
             bit_depth: facts.bit_depth,
             sample_rate_hz: facts.sample_rate_hz,
@@ -175,6 +183,8 @@ impl AudioPayload {
 /// JSON view of an `AudioPayload`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioJson {
+    /// The Recording, `0x` and hex.
+    pub recording_id: String,
     /// Channel count.
     pub channels: u8,
     /// Bits per sample.
@@ -198,6 +208,7 @@ pub struct AudioJson {
 impl From<&AudioPayload> for AudioJson {
     fn from(audio: &AudioPayload) -> Self {
         Self {
+            recording_id: format!("0x{}", hex::encode(audio.recording_id)),
             channels: audio.channels,
             bit_depth: audio.bit_depth,
             sample_rate_hz: audio.sample_rate_hz,

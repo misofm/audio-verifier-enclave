@@ -245,6 +245,10 @@ async fn an_upload_measures_and_seals_as_its_file() {
         measured["master_file"]["file_blake3"],
         hex::encode(blake3::hash(&file).as_bytes())
     );
+    assert_eq!(
+        measured["audio"]["recording_id"],
+        format!("0x{}", hex::encode(RECORDING_ID))
+    );
     assert_eq!(measured["audio"]["channels"], 2);
     assert_eq!(measured["audio"]["bit_depth"], 24);
     assert_eq!(measured["ciphertext_size"], ciphertext.len().to_string());
@@ -260,6 +264,7 @@ async fn an_upload_measures_and_seals_as_its_file() {
     let newline = bytes.iter().position(|&byte| byte == b'\n').unwrap();
     let direct: Value = serde_json::from_slice(&bytes[..newline]).unwrap();
     for field in [
+        "recording_id",
         "pcm_digest",
         "samples_per_channel",
         "channel_layout",

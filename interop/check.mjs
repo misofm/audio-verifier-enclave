@@ -23,7 +23,7 @@ const load = (name) => import(pathToFileURL(requireApp.resolve(name)).href);
 
 const NETWORKS = {
   testnet: {
-    SEAL_PACKAGE: '0x9f426c260927836fdccb8f0951bc4ab0d287c8966ef78ec63a34d3ad51c97a96',
+    SEAL_PACKAGE: '0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0',
     KEY_SERVER: '0xb012378c9f3799fb5b1a7083da74a4069e3c3f1c93de0b27212a5799ce1e1e98',
     AGGREGATOR: 'https://seal-aggregator-testnet.mystenlabs.com',
     PINNED_PK:

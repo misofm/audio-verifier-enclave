@@ -304,6 +304,10 @@ fn payload(
     ciphertext: &[u8],
     pins: &Pins,
 ) -> AudioPayload {
+    assert_eq!(
+        body.audio.data.recording_id,
+        format!("0x{}", hex::encode(RECORDING_ID))
+    );
     let blob_id = pins.blob_id(ciphertext).expect("blob ID");
     assert_eq!(body.audio.data.blob_id, blob_id.to_string());
     assert_eq!(
@@ -317,7 +321,7 @@ fn payload(
     assert_eq!(object.services, vec![(pins.key_server, 1)]);
     assert_eq!(object.threshold, SEAL_THRESHOLD);
     assert_eq!(pins.key_server.to_string(), SEAL_KEY_SERVER);
-    AudioPayload::new(facts.clone(), blob_id.0, sealed_dek)
+    AudioPayload::new(RECORDING_ID, facts.clone(), blob_id.0, sealed_dek)
 }
 
 /// Opens the sealed DEK with the key server's master key and decrypts `ciphertext`.
@@ -397,6 +401,7 @@ async fn file_is_encrypted_sealed_and_signed_twice_however_chunked() {
             "audio": {
                 "intent": 0,
                 "timestamp_ms": body.audio.timestamp_ms,
+                "recording_id": format!("0x{}", hex::encode(RECORDING_ID)),
                 "channels": 2,
                 "bit_depth": 16,
                 "sample_rate_hz": 44_100,
@@ -495,7 +500,12 @@ async fn rejected_files_get_the_library_verdict_unsigned_however_chunked() {
     let canonical = fixture("s16_stereo_44100.flac");
     let mut corrupt = canonical.clone();
     corrupt[30] ^= 1;
-    let audio = AudioPayload::new(measure(&canonical).expect("fixture"), [3; 32], vec![4; 8]);
+    let audio = AudioPayload::new(
+        RECORDING_ID,
+        measure(&canonical).expect("fixture"),
+        [3; 32],
+        vec![4; 8],
+    );
     let message = intent_message(AUDIO_INTENT, 1_750_000_000_000, &audio).expect("BCS");
     let mut picture = canonical[..42].to_vec();
     picture[4] &= 0x7f;

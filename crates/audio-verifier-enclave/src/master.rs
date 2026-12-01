@@ -24,12 +24,12 @@ pub mod testnet {
     /// owner) and `seal_approve_enclave` (an enclave holding the owner's grant for that master)
     /// guard every DEK: its original package ID, the namespace of every Seal identity.
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
-        "0x9f426c260927836fdccb8f0951bc4ab0d287c8966ef78ec63a34d3ad51c97a96";
+        "0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0";
 
     /// The `EnclavePolicy<AUDIO_VERIFIER>` on testnet, named in every upload's HPKE `info`: the
     /// policy a client checked the upload key against.
     pub const AUDIO_VERIFIER_POLICY: &str =
-        "0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e";
+        "0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f";
 
     /// Walrus testnet's shard count, from the system object
     /// `0x6c2547cbbc38025cf3adac45f63cb0a8d12ecf777cdc75a4971612bf97fdf6af` (epoch 585,

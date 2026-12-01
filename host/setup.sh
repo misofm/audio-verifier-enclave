@@ -17,9 +17,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 case "$network" in
 testnet)
-	policy=0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e
-	app=0x79cb3c048707800ea6219cf5f86ef22993837ccb912bba81035abc337e5454c0::audio_verifier::AUDIO_VERIFIER
-	enclave_package=0x964846cf1950fc395f7fef6771b2e08f8b00f6871c1560e7dd0ddf1c75c6abb0
+	policy=0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f
+	app=0x106dbacc9ef3c4d3dc987b04f3c9798976ae32899f1bd145ef944f065515f360::audio_verifier::AUDIO_VERIFIER
+	enclave_package=0x5e8908d576c3df487e6de59a4d3782c76aa49371ba0fef2dfe0f8bc884384a22
 	graphql=https://graphql.testnet.sui.io/graphql
 	publisher=${WALRUS_PUBLISHER:-https://publisher.walrus-testnet.walrus.space}
 	;;
