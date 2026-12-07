@@ -393,6 +393,7 @@ async fn attest(State(service): State<Arc<Service>>, request: Request) -> Respon
     }
 }
 
+#[allow(clippy::result_large_err)]
 async fn attest_within_deadline(service: &Service, request: Request) -> Result<Response, Response> {
     let bytes = read_small(request).await?;
     let body: AttestBody = serde_json::from_slice(&bytes).map_err(|error| {
@@ -436,6 +437,7 @@ async fn attest_within_deadline(service: &Service, request: Request) -> Result<R
 
 /// Reads a body of at most [`ATTEST_BODY_BYTES`], refusing it as soon as it declares or
 /// delivers more.
+#[allow(clippy::result_large_err)]
 async fn read_small(request: Request) -> Result<Vec<u8>, Response> {
     let too_large = || {
         refuse(

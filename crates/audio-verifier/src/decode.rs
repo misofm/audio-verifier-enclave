@@ -321,7 +321,7 @@ fn pack<const B: usize>(channels: &[&[i32]], out: &mut Vec<u8>) {
         return;
     }
     for (i, frame) in out.chunks_exact_mut(channels.len() * B).enumerate() {
-        for (channel, sample) in channels.iter().zip(frame.chunks_exact_mut(B)) {
+        for (channel, sample) in channels.iter().zip(frame.as_chunks_mut::<B>().0) {
             sample.copy_from_slice(&channel[i].to_le_bytes()[..B]);
         }
     }

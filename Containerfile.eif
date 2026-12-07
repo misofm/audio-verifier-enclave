@@ -8,21 +8,21 @@
 # sx2025.08.0 pins that Mysten's template uses: with the sx2026.03.0 builds of
 # those, the enclave never boots on Nitro (no console, no heartbeat).
 
-FROM stagex/core-binutils@sha256:9fedf2687ad85efab8da71417bfbe78659db5295ee4e288df3a04315e3b687ac AS core-binutils
-FROM stagex/core-gcc@sha256:0e382ec440f4e858d8156088196f588fa935b689bfde4130d7cc6bed74c6fc10 AS core-gcc
-FROM stagex/core-zlib@sha256:130afab57ac8e9a9eb1e0c6e2c91758a67f731634d3cdb45ae04ea0534cc3930 AS core-zlib
-FROM stagex/core-llvm@sha256:828af54c098f1b302bfe73b02e71d5fcf363fe9ff31ea0e51ffb43689d77c6f3 AS core-llvm
-FROM stagex/core-libcxx@sha256:733ddf3bf6a47ba39578bec31d30804db134fa72482e8dbf4fcf288788d8a5b4 AS core-libcxx
-FROM stagex/core-libcxxabi@sha256:88e66348a0eb2b1c0a321aaac138aef4ccc4bbd13a16ffd1de0231d5506f66b3 AS core-libcxxabi
-FROM stagex/core-openssl@sha256:decacae13674bebbeaef3ce79c5d1159ae8495f272f8fa7e5db660c84ab37d1d AS core-openssl
-FROM stagex/core-rust@sha256:afd1cad50f1beff37d41d756e4ebf606b7a100119e96d3c1b140fa6b27386034 AS core-rust
-FROM stagex/core-musl@sha256:816a6e097544c23386c95c8614e358ace7c5026c3f53b7b9353b84cbb4ed0096 AS core-musl
-FROM stagex/core-libunwind@sha256:c76fcc66148b19230247b7cdba06040dbe2f47aa19d7a4be4d430db15d47e4b8 AS core-libunwind
-FROM stagex/core-busybox@sha256:d608daa946e4799cf28b105aba461db00187657bd55ea7c2935ff11dac237e27 AS core-busybox
-FROM stagex/core-libzstd@sha256:dd234de20cd651715ffc67ced1bb06cc3ac3011d881055beda335869d7d4210f AS core-libzstd
+FROM stagex/core-binutils@sha256:7879b6845811825567ed39e88f8022812cf7c4ec95841a8a8ef9a8e4da54adfd AS core-binutils
+FROM stagex/core-gcc@sha256:6694f60a47a0808e0606d99778fe2615c8ea16fd627a32d0b1fa32ac07b91f9a AS core-gcc
+FROM stagex/core-zlib@sha256:4e04df81afff7711584c59f3d8c44d8fda5887378fc972e910f871330337db90 AS core-zlib
+FROM stagex/core-llvm@sha256:cf249b65b3ead689ad577ee8fb34996dcc5a426b4c586bc79e57e14b87b295d AS core-llvm
+FROM stagex/core-libcxx@sha256:c788849ba7091503bed8b829b262c40e0fddb5757a765d812be8b439137aee11 AS core-libcxx
+FROM stagex/core-libcxxabi@sha256:37cb5b3da0a1683e7257d80b4228fe4a004cb31bffd8ecd052d7863ef2b1758f AS core-libcxxabi
+FROM stagex/core-openssl@sha256:2e56d387d0e5c88eff6da59ad71bfe79cfe0d37b4faf701167a58d204fc8f7e8 AS core-openssl
+FROM stagex/core-rust@sha256:bc8a1fea5a0d37a3f3045a56e5f5b4ff48f0efb90496e44d525f528d26bcd064 AS core-rust
+FROM stagex/core-musl@sha256:0c2991ec4914f7c3600adeac9983fa788bc22cae4b56989d8d68c2992d7bfdcf AS core-musl
+FROM stagex/core-libunwind@sha256:50b14a6adb98c989c8e59ac52e8ad1d3aa125083ecba25fffe94b2541152a1ca AS core-libunwind
+FROM stagex/core-busybox@sha256:68af02a86c6b9fc7dc439c021fd33bd87d93acaa4fee528d0bfd0d7d6fdd2d57 AS core-busybox
+FROM stagex/core-libzstd@sha256:357ea1d6ab128674c000571251194565eb71efd964e30ae3c2382f73431b6dba AS core-libzstd
 FROM stagex/user-eif_build@sha256:935032172a23772ea1a35c6334aa98aa7b0c46f9e34a040347c7b2a73496ef8a AS user-eif_build
 FROM stagex/user-linux-nitro@sha256:aa1006d91a7265b33b86160031daad2fdf54ec2663ed5ccbd312567cc9beff2c AS user-linux-nitro
-FROM stagex/user-cpio@sha256:d0c7abf1f7e8e157c1d86d7c02b5095a65aeb71abf1e4e8886dc57b4e70a71a7 AS user-cpio
+FROM stagex/user-cpio@sha256:9d1e92e113dcd1069adb2437f61ec250cea11f4dc44b82567e1f86ef95efc29b AS user-cpio
 FROM stagex/user-nit@sha256:60b6eef4534ea6ea78d9f29e4c7feb27407b615424f20ad8943d807191688be7 AS user-nit
 
 FROM scratch AS base
@@ -52,10 +52,10 @@ ENV SOURCE_DATE_EPOCH=0
 ENV TARGET=x86_64-unknown-linux-musl
 ENV RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static -C target-cpu=x86-64-v4 -C target-feature=+gfni"
 
-# StageX Rust 1.94.0 links build scripts and final musl binaries through
+# StageX Rust 1.97.1 (sx2026.11.1) links build scripts and final musl binaries through
 # libunwind names that core-libunwind does not ship: it has only
 # libunwind.so.1, and no static archive.
-RUN ln -sf /usr/lib/gcc/x86_64-linux-musl/15.2.0/libgcc_eh.a /usr/lib/libunwind.a \
+RUN ln -sf /usr/lib/gcc/x86_64-linux-musl/15.3.0/libgcc_eh.a /usr/lib/libunwind.a \
 	&& ln -sf libunwind.so.1 /usr/lib/libunwind.so \
 	&& ln -sf libunwind.so.1 /usr/lib/libunwind.so.8 \
 	&& ln -sf libunwind.so.1 /lib64/libunwind.so \

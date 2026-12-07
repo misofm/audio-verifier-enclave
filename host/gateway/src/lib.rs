@@ -232,6 +232,7 @@ async fn measure(State(gateway): State<Arc<Gateway>>, request: Request) -> Respo
 }
 
 /// Up to the enclave's answer: the request, the download, and the enclave's response head.
+#[allow(clippy::result_large_err)]
 async fn measure_within_deadline(
     gateway: &Gateway,
     request: Request,
@@ -344,6 +345,7 @@ async fn passthrough(forward: impl Future<Output = Result<Response, Response>>) 
 }
 
 /// Reads a body of at most `limit` bytes, refusing it as soon as it declares or delivers more.
+#[allow(clippy::result_large_err)]
 async fn read_small(request: Request, limit: usize) -> Result<Bytes, Response> {
     let too_large = || {
         refuse(

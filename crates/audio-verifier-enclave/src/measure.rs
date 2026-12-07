@@ -255,6 +255,7 @@ fn respond(
 /// Forwards `body` to the decoder until it ends or the decoder stops. A body that stalls, fails,
 /// or delivers other than `declared` bytes is refused, and the decoder is sent a read error, so
 /// it never accepts a partial or overlong body.
+#[allow(clippy::result_large_err)]
 async fn deliver(
     body: Body,
     declared: u64,

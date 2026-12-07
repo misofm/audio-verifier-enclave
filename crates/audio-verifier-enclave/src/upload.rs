@@ -290,6 +290,7 @@ pub(crate) async fn upload(State(service): State<Arc<Service>>, request: Request
 }
 
 /// Reads and checks the start record, and opens the HPKE context it names.
+#[allow(clippy::result_large_err)]
 async fn start<S>(
     service: &Service,
     records: &mut Records<S>,
@@ -354,6 +355,7 @@ where
 /// Opens the frames in order and sends their plaintext to the decoder, until the frame that
 /// ends the file; the body must end there. Anything else is refused, and the decoder is sent a
 /// read error, so it never accepts a partial file.
+#[allow(clippy::result_large_err)]
 async fn deliver<S>(
     records: &mut Records<S>,
     mut receiver: Receiver,
@@ -455,6 +457,7 @@ where
     }
 
     /// Reads until `wanted` bytes are buffered; `false` when the body ended first.
+    #[allow(clippy::result_large_err)]
     async fn fill(&mut self, wanted: usize) -> Result<bool, Response> {
         while self.buffer.len() < wanted {
             if self.ended {
@@ -481,6 +484,7 @@ where
     }
 
     /// The next record, of at most `limit` bytes; `None` when the body ends between records.
+    #[allow(clippy::result_large_err)]
     async fn next(&mut self, limit: usize) -> Result<Option<Bytes>, Response> {
         if !self.fill(4).await? {
             return if self.buffer.is_empty() {
