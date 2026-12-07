@@ -28,7 +28,7 @@ libflac = { path = "crates/libflac" }
 md-5 = "0.10.6"
 # fastcrypto at the revision seal-crypto pins, for its BLS12-381 public key type.
 fastcrypto = { git = "https://github.com/MystenLabs/fastcrypto", rev = "076bf5ad8cea140dc7cf5c5861c24a36acdf64ce" }
-nautilus = { git = "https://github.com/unconfirmedlabs/nautilus-rust", rev = "d74178b0aab4a669394925449befa4ce6a15abdb" }
+nautilus = { git = "https://github.com/unconfirmedlabs/nautilus-rust", rev = "da033e005ca9381a09beeaea385ff21a459ae769" }
 rand = "0.8.5"
 # Seal's `crypto` crate at seal-v0.6.16.
 seal-crypto = { git = "https://github.com/MystenLabs/seal", rev = "54eff6a7621b9b45905876a4ffd3e675e03a9bfc", package = "crypto" }
