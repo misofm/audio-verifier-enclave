@@ -1,7 +1,3 @@
-//! The service's router: `POST /measure`, `GET /upload-key`, `POST /upload`, `POST /attest` and
-//! `GET /health`. Nautilus's own
-//! router is not used: it always mounts `/process_data`, and it buffers bodies whole.
-
 pub mod master;
 mod measure;
 pub mod tink;
@@ -30,63 +26,31 @@ pub use master::{Pins, identity, u256_le_decimal};
 pub use measure::MEASURED_MASTER_TYPE;
 pub use upload::{UPLOAD_KEY_INTENT, UploadKey};
 
-/// Intent of the signed `IntentMessage<AudioPayload>`, verified on chain by
-/// `audio_verifier::verify_audio`.
 pub const AUDIO_INTENT: Intent = Intent(0);
 
-/// Intent of the signed `IntentMessage<MasterFilePayload>`, verified off chain. Intent 1 was a
-/// retired payload and is not reused.
 pub const MASTER_FILE_INTENT: Intent = Intent(2);
 
-/// Largest file `/measure` accepts.
 pub const MAX_FILE_BYTES: u64 = 256 << 20;
 
-/// Worst-case memory of decoding one `/measure` file, rounded up from its parts:
-///
-/// - the decoder's window: at most 16 MiB + 128 KiB past the last complete frame, one more
-///   8 KiB read and 1 MiB of finished frames, in one allocation that is never copied, 17.2 MiB;
-/// - the PCM pipeline: four buffers of a 65,535-sample, 8-channel, 24-bit frame, 6 MiB;
-/// - libFLAC's decoder: output and residual buffers for 8 channels of 65,536 samples, the side
-///   channel and the Rice partition tables, about 7 MiB;
-/// - the body queue: 16 queued chunks, the one being read and the one being sent, each at most
-///   hyper's ~408 KiB read buffer, about 7.3 MiB;
-/// - the metadata (64 KiB), two thread stacks and the response.
 pub const DECODE_JOB_BYTES: u64 = 48 << 20;
 
-/// Worst-case memory of one `/measure` job. Its ciphertext, at most [`MAX_FILE_BYTES`] and 4 KiB
-/// of tags, is held from the first byte until the response is sent. Decoding comes first, then
-/// walrus-core's blob ID, which holds the 666 non-systematic secondary slivers (about half the
-/// ciphertext) and 1,000 by 1,000 33-byte symbol hashes (33 MB) besides it; the decoder's memory
-/// is free by then. `tests/memory_master.rs` measures a 256 MiB file's job.
 pub const MEASURE_JOB_BYTES: u64 = 512 << 20;
 
-/// Memory kept for everything but the jobs: the kernel's own allocations, the root file system
-/// the image unpacks into memory, the runtime, and up to 256 connections, each with at most a
-/// 4 KiB `/attest` body.
 const PROCESS_RESERVE_BYTES: u64 = 128 << 20;
 
-/// Largest accepted `/attest` body.
 pub const ATTEST_BODY_BYTES: usize = 4 << 10;
 
-/// Deadline for one `/attest` request, body and attestation.
 const ATTEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Limits of `/measure`.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Measurements at once; more get HTTP 429.
     pub jobs: usize,
-    /// A body that delivers nothing for this long is abandoned.
     pub chunk_timeout: Duration,
-    /// Deadline for the whole request, body and measurement: 256 MiB at about 0.5 MB/s.
     pub request_timeout: Duration,
-    /// Deadline for sending the ciphertext once the response has started; a reader that takes
-    /// nothing for [`Limits::chunk_timeout`] is also abandoned.
     pub response_timeout: Duration,
 }
 
 impl Limits {
-    /// The service's limits, with `jobs` measurements at once.
     pub fn new(jobs: usize) -> Self {
         Self {
             jobs,
@@ -97,9 +61,6 @@ impl Limits {
     }
 }
 
-/// Checks the decoder, the Tink encryption, the HPKE upload, the Walrus blob ID and the pinned
-/// Seal key against recorded answers, so that a build that computes wrongly on this CPU refuses
-/// to start.
 pub fn self_test() -> Result<(), String> {
     audio_verifier::self_test().map_err(|error| error.to_string())?;
     tink::self_test()?;
@@ -112,9 +73,6 @@ pub fn self_test() -> Result<(), String> {
     Ok(())
 }
 
-/// `/measure` jobs for an enclave with `cpus` vCPUs and `mem_total` bytes of `MemTotal`: one per
-/// vCPU, no more than fit after [`PROCESS_RESERVE_BYTES`] at [`MEASURE_JOB_BYTES`] each, and at
-/// least one. Unknown memory counts as room for one.
 pub fn measure_jobs(cpus: usize, mem_total: Option<u64>) -> usize {
     let by_memory = mem_total.map_or(1, |memory| {
         memory.saturating_sub(PROCESS_RESERVE_BYTES) / MEASURE_JOB_BYTES
@@ -123,7 +81,6 @@ pub fn measure_jobs(cpus: usize, mem_total: Option<u64>) -> usize {
         .max(1)
 }
 
-/// `MemTotal` from the text of `/proc/meminfo`, in bytes.
 pub fn mem_total(meminfo: &str) -> Option<u64> {
     let value = meminfo
         .lines()
@@ -132,34 +89,20 @@ pub fn mem_total(meminfo: &str) -> Option<u64> {
     kib.ok()?.checked_mul(1024)
 }
 
-/// BCS mirror of the Move `audio_verifier::audio_verifier::AudioPayload`, field for field: the
-/// Recording it is bound to, the facts of the decoded audio, its channel layout, and the encrypted
-/// master's blob ID and sealed DEK, signed under [`AUDIO_INTENT`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioPayload {
-    /// The Recording the master is bound and sealed to: 32 raw bytes of the Move `address`.
     pub recording_id: [u8; 32],
-    /// Channel count.
     pub channels: u8,
-    /// Bits per sample.
     pub bit_depth: u8,
-    /// Sample rate in hertz.
     pub sample_rate_hz: u32,
-    /// Samples per channel.
     pub samples_per_channel: u64,
-    /// BLAKE3 of the decoded PCM.
     pub pcm_digest: Vec<u8>,
-    /// One speaker position per channel.
     pub channel_layout: Vec<u8>,
-    /// Walrus blob ID of the encrypted file: the 32 bytes of the BCS `u256`, little-endian,
-    /// which are also Walrus's own blob ID bytes.
     pub blob_id: [u8; 32],
-    /// BCS of the Seal `EncryptedObject` of the DEK.
     pub sealed_dek: Vec<u8>,
 }
 
 impl AudioPayload {
-    /// The payload of `facts` for `recording_id`, encrypted to `blob_id` with `sealed_dek`.
     pub fn new(
         recording_id: [u8; 32],
         facts: AudioFacts,
@@ -180,28 +123,17 @@ impl AudioPayload {
     }
 }
 
-/// JSON view of an `AudioPayload`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioJson {
-    /// The Recording, `0x` and hex.
     pub recording_id: String,
-    /// Channel count.
     pub channels: u8,
-    /// Bits per sample.
     pub bit_depth: u8,
-    /// Sample rate in hertz.
     pub sample_rate_hz: u32,
-    /// Samples per channel as a decimal string.
     pub samples_per_channel: String,
-    /// BLAKE3 PCM digest as hex.
     pub pcm_digest: String,
-    /// One speaker position per channel.
     pub channel_layout: Vec<u8>,
-    /// Walrus blob ID as Walrus prints it: URL-safe base64 of its bytes, without padding.
     pub blob_id: String,
-    /// The same blob ID as the decimal `u256` that `verify_audio` takes.
     pub blob_id_u256: String,
-    /// Seal `EncryptedObject` of the DEK, as hex.
     pub sealed_dek: String,
 }
 
@@ -222,17 +154,12 @@ impl From<&AudioPayload> for AudioJson {
     }
 }
 
-/// One signed payload in a response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedJson<T> {
-    /// Intent byte.
     pub intent: u8,
-    /// Signing time in milliseconds since the Unix epoch, from the enclave clock.
     pub timestamp_ms: u64,
-    /// The payload's fields.
     #[serde(flatten)]
     pub data: T,
-    /// Ed25519 signature over the BCS intent message, as hex.
     pub signature: String,
 }
 
@@ -247,43 +174,27 @@ impl<T> SignedJson<T> {
     }
 }
 
-/// BCS layout of the file binding signed under [`MASTER_FILE_INTENT`]: the payload signed under
-/// [`AUDIO_INTENT`], and the size and BLAKE3 of the exact plaintext bytes measured.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MasterFilePayload {
-    /// The audio payload.
     pub audio: AudioPayload,
-    /// Bytes of the file.
     pub file_size: u64,
-    /// BLAKE3 of the file's bytes.
     pub file_blake3: Vec<u8>,
 }
 
-/// JSON view of a `MasterFilePayload`'s own fields; its `audio` is the response's `audio`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileJson {
-    /// Bytes of the file as a decimal string.
     pub file_size: String,
-    /// BLAKE3 of the file as hex.
     pub file_blake3: String,
 }
 
-/// The JSON that starts a `/measure` response: the payload and the file binding, signed with
-/// one timestamp, and the size of the ciphertext that follows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeasureResponse {
-    /// The audio payload, for `verify_audio`.
     pub audio: SignedJson<AudioJson>,
-    /// The file binding, for off-chain verifiers.
     pub master_file: SignedJson<FileJson>,
-    /// Bytes of the ciphertext, as a decimal string.
     pub ciphertext_size: String,
-    /// Enclave Ed25519 public key as hex.
     pub public_key: String,
 }
 
-/// Signs the payload under [`AUDIO_INTENT`] and the file binding under [`MASTER_FILE_INTENT`],
-/// both with `timestamp`, one reading of the enclave clock.
 pub fn sign_measurement(
     ctx: &NautilusContext,
     timestamp: Timestamp,
@@ -320,18 +231,14 @@ struct Service {
     attest_permit: Arc<Semaphore>,
 }
 
-/// Builds the service's router around an injected context, with the image's [`Pins`] and a
-/// fresh upload key. `/attest` runs one at a time; `/measure` and `/upload` share the jobs.
 pub fn app(ctx: NautilusContext, limits: Limits) -> Router {
     app_with(ctx, limits, Pins::pinned(), UploadKey::generate())
 }
 
-/// [`app`] with other pins, for tests.
 pub fn app_with_pins(ctx: NautilusContext, limits: Limits, pins: Pins) -> Router {
     app_with(ctx, limits, pins, UploadKey::generate())
 }
 
-/// [`app`] with other pins and a given upload key, for tests.
 pub fn app_with(ctx: NautilusContext, limits: Limits, pins: Pins, upload_key: UploadKey) -> Router {
     let service = Service {
         ctx,
@@ -354,7 +261,6 @@ pub fn app_with(ctx: NautilusContext, limits: Limits, pins: Pins, upload_key: Up
         .fallback(|| async { refuse(ErrorCode::NotFound, "no such route") })
 }
 
-/// A JSON error in Nautilus's `{ error, message }` shape.
 fn refuse_status(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
     let body = serde_json::json!({ "error": error, "message": message.into() });
     (status, Json(body)).into_response()
@@ -376,7 +282,6 @@ async fn health(State(service): State<Arc<Service>>) -> Json<HealthCheckBody> {
     })
 }
 
-/// `/attest` request body. Nautilus's optional `user_data` is not accepted.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttestBody {
@@ -411,7 +316,6 @@ async fn attest_within_deadline(service: &Service, request: Request) -> Result<R
         .try_acquire_owned()
         .map_err(|_| refuse(ErrorCode::Overloaded, "server is at its concurrency limit"))?;
     let ctx = service.ctx.clone();
-    // The permit is held until the NSM returns, also when the deadline drops this future.
     let document = spawn_blocking(move || {
         let _permit = permit;
         ctx.attestation(Some(nonce), None)
@@ -435,8 +339,6 @@ async fn attest_within_deadline(service: &Service, request: Request) -> Result<R
     }
 }
 
-/// Reads a body of at most [`ATTEST_BODY_BYTES`], refusing it as soon as it declares or
-/// delivers more.
 #[allow(clippy::result_large_err)]
 async fn read_small(request: Request) -> Result<Vec<u8>, Response> {
     let too_large = || {
@@ -471,7 +373,6 @@ mod tests {
 
     const MIB: u64 = 1 << 20;
 
-    /// The checks the image runs before it serves, with the pins this build selects.
     #[test]
     fn the_boot_self_test_passes() {
         assert_eq!(self_test(), Ok(()));

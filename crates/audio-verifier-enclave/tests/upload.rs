@@ -1,6 +1,3 @@
-//! The encrypted upload through the router: `/upload-key` and `/upload`, and the committed
-//! vectors `vectors/upload_key_intent.json` and `vectors/upload_hpke.json`.
-
 use std::path::Path;
 
 use audio_verifier_enclave::{
@@ -39,10 +36,8 @@ type Sender = AeadCtxS<AesGcm256, HkdfSha256, Kem>;
 
 const RECORDING_ID: [u8; 32] = [0xc0; 32];
 
-/// A refused upload: its name, start record, frames and the refusal's message.
 type Case<'a> = (&'a str, &'a [u8], &'a [Vec<u8>], &'a str);
 
-/// hpke 0.13's RNG traits over a seeded `StdRng`, or fixed bytes for vectors.
 enum Rng {
     Seeded(Box<StdRng>),
     Fixed([u8; 32]),
@@ -78,7 +73,6 @@ fn context() -> NautilusContext {
     )
 }
 
-/// The image's pins with a key server key of the tests' own, so a test can open the DEK.
 fn test_pins() -> (Pins, ibe::MasterKey) {
     let (master_key, pk) = ibe::generate_key_pair(&mut StdRng::seed_from_u64(5));
     let pins = Pins {
@@ -113,8 +107,6 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// An HPKE sender to `public` for an upload of `file_size` bytes to `recording` under `policy`,
-/// and its start record.
 fn sender(
     policy: &[u8; 32],
     public: &[u8; 32],
@@ -137,14 +129,12 @@ fn sender(
     (serde_json::to_vec(&start).unwrap(), sender)
 }
 
-/// `u64be(offset) ‖ seal(chunk)`, sealed with `last` in its associated data.
 fn frame(sender: &mut Sender, offset: u64, chunk: &[u8], last: bool) -> Vec<u8> {
     let mut frame = offset.to_be_bytes().to_vec();
     frame.extend(sender.seal(chunk, &frame_aad(offset, last)).expect("seal"));
     frame
 }
 
-/// `file` encrypted to `public` for `recording`, in frames of `chunk` bytes.
 fn upload(
     public: &[u8; 32],
     recording: &[u8; 32],
@@ -220,7 +210,6 @@ async fn the_upload_key_is_signed_with_an_expiry() {
         signature: key["signature"].as_str().unwrap().into(),
     };
     verify_signed_response(&ctx.public_key(), UPLOAD_KEY_INTENT, &signed).expect("verifies");
-    // Not a measurement's signature.
     assert!(
         verify_signed_response(
             &ctx.public_key(),
@@ -253,7 +242,6 @@ async fn an_upload_measures_and_seals_as_its_file() {
     assert_eq!(measured["audio"]["bit_depth"], 24);
     assert_eq!(measured["ciphertext_size"], ciphertext.len().to_string());
 
-    // The same file measured over `/measure` has the same facts.
     let uri = format!("/measure?recording_id={}", hex::encode(RECORDING_ID));
     let request = Request::post(uri)
         .header("content-length", file.len())
@@ -273,7 +261,6 @@ async fn an_upload_measures_and_seals_as_its_file() {
         assert_eq!(measured["audio"][field], direct["audio"][field], "{field}");
     }
 
-    // The ciphertext is the file, under a DEK sealed to the recording and the blob.
     let sealed = hex::decode(measured["audio"]["sealed_dek"].as_str().unwrap()).unwrap();
     let object: EncryptedObject = bcs::from_bytes(&sealed).unwrap();
     let blob_id: BlobId = measured["audio"]["blob_id"]
@@ -308,8 +295,6 @@ async fn tampered_uploads_are_refused() {
 
     let mut reordered = frames.clone();
     reordered.swap(1, 2);
-    // The same, with each offset header rewritten to its new place: the sequence nonces and
-    // the sealed offsets still disagree.
     let mut relabeled = reordered.clone();
     relabeled[1][..8].copy_from_slice(&4096u64.to_be_bytes());
     relabeled[2][..8].copy_from_slice(&8192u64.to_be_bytes());
@@ -319,21 +304,16 @@ async fn tampered_uploads_are_refused() {
     changed[1][100] ^= 1;
     let mut repeated = frames.clone();
     repeated.insert(2, frames[1].clone());
-    // A frame whose offset header names the next frame's place: its own sealed bytes do not
-    // open there.
     let mut moved = frames.clone();
     moved.remove(1);
     moved[1][..8].copy_from_slice(&4096u64.to_be_bytes());
     let mut extra = frames.clone();
     extra.push(b"after the end".to_vec());
-    // The start record names another recording than the one the client encrypted for.
     let mut other: Value = serde_json::from_slice(&start).unwrap();
     other["recording_id"] = json!(format!("0x{}", hex::encode([0xc1u8; 32])));
     let other = serde_json::to_vec(&other).unwrap();
-    // Encrypted to another key than the enclave's.
     let wrong_key = UploadKey::from_ikm(&[0x12; 32]).public_key();
     let (wrong_start, wrong_frames) = upload(&wrong_key, &RECORDING_ID, &file, 4096);
-    // A middle frame marked as the last.
     let mut rng = Rng::Seeded(Box::new(StdRng::seed_from_u64(4)));
     let expires = now_ms() + 60_000;
     let (early_start, mut s) = sender(
@@ -472,7 +452,6 @@ struct HpkeVector {
     frames: Vec<FrameVector>,
 }
 
-/// Fails, after regenerating it for review, if `vectors/{name}` is not `value`.
 fn assert_committed<T: Serialize>(name: &str, value: &T) {
     let rendered = serde_json::to_string_pretty(value).expect("JSON") + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

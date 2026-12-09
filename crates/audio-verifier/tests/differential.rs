@@ -1,7 +1,3 @@
-//! Differential fuzz: every mutated file must get the same result, error included, read whole
-//! and read in several chunkings, and on success the stats must cover exactly the file. The
-//! seed is fixed; set `FUZZ_ITERATIONS` to run more mutations per base than the default.
-
 mod common;
 
 use std::collections::BTreeMap;
@@ -12,7 +8,6 @@ use common::{Synth, fixture};
 
 const DEFAULT_ITERATIONS: usize = 150;
 
-/// xorshift64.
 struct Rng(u64);
 
 impl Rng {
@@ -32,7 +27,6 @@ impl Rng {
     }
 }
 
-/// Reads of random sizes, at most `max` bytes each.
 struct Jittered<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -149,7 +143,6 @@ fn mutate(base: &[u8], rng: &mut Rng) -> Vec<u8> {
                 bytes.drain(at..end);
             }
             8 | 9 if len >= 42 => {
-                // Metadata blocks after STREAMINFO.
                 let mut out = bytes[..42].to_vec();
                 out[4] &= 0x7f;
                 let count = 1 + rng.below(3);
@@ -164,7 +157,6 @@ fn mutate(base: &[u8], rng: &mut Rng) -> Vec<u8> {
                 bytes = out;
             }
             _ => {
-                // A range of the frames, copied elsewhere among them.
                 if len > 100 {
                     let at = 42 + rng.below(len - 42);
                     let end = (at + rng.below(4_096)).min(len);
@@ -226,7 +218,6 @@ fn whole_and_chunked_reads_agree_on_mutated_files() {
         iterations * bases.len(),
         bases.len()
     );
-    // The corpus must exercise both outcomes, or the comparison proves little.
     assert!(verdicts.get("ok").is_some_and(|&count| count > 0));
     assert!(verdicts.len() > 4, "{verdicts:?}");
 }

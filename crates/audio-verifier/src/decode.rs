@@ -10,9 +10,6 @@ use crate::{Error, PcmSink, StreamInfo};
 
 const PIPELINE_DEPTH: usize = 4;
 
-/// Decodes the stream, checks every frame against `info`, and returns the BLAKE3 digest of its
-/// PCM with how the decode ended. Each frame's packed PCM also goes to `sink`, in order, from
-/// the hashing thread.
 pub(crate) fn verify_and_digest(
     input: impl Read,
     info: &StreamInfo,
@@ -44,8 +41,6 @@ pub(crate) fn verify_and_digest(
             Ok(summary) => checker.finish(&summary).map(|samples| (samples, summary)),
             Err(libflac::Error::Handler(error)) => Err(error),
             Err(libflac::Error::Read(error)) => Err(Error::Read(error.to_string())),
-            // libFLAC reports a gap only after reading the next frame in full,
-            // where the previous frame's block size is checked first.
             Err(
                 error @ libflac::Error::Stream {
                     status: libflac::ErrorStatus::MissingFrame,
@@ -80,7 +75,6 @@ pub(crate) fn verify_and_digest(
     Ok((pcm_digest, summary))
 }
 
-/// Checks every frame against STREAMINFO and sends its packed PCM to the hasher.
 struct Canonical<'a> {
     info: &'a StreamInfo,
     full: &'a mpsc::SyncSender<Vec<u8>>,
@@ -116,7 +110,6 @@ impl<'a> Canonical<'a> {
         }
     }
 
-    /// Checks a frame against STREAMINFO and the frames before it.
     fn check(&self, frame: &Frame<'_>) -> Result<FrameHeader, Error> {
         let index = frame.index;
         let header = frame_header::parse(frame.bytes).map_err(|reason| {
@@ -195,8 +188,6 @@ impl<'a> Canonical<'a> {
         Ok(header)
     }
 
-    /// A frame was followed by another, so it was not the last and must reach
-    /// the STREAMINFO minimum block size.
     fn check_previous_block(&self) -> Result<(), Error> {
         if self.frames > 0 && self.last_block < u32::from(self.info.min_block_size) {
             return Err(Error::FrameBlockSizeBelowMin {
@@ -222,7 +213,6 @@ impl<'a> Canonical<'a> {
         self.max_frame = self.max_frame.max(frame_size);
     }
 
-    /// The end-of-stream checks. Returns the decoded samples per channel.
     fn finish(&self, summary: &libflac::Summary) -> Result<u64, Error> {
         if summary.end != summary.len {
             return Err(Error::Decode(format!(
@@ -303,13 +293,10 @@ impl Handler for Canonical<'_> {
     }
 }
 
-/// Interleaves `channels` by sample frame into `out`, each sample signed
-/// little-endian in `B` bytes.
 fn pack<const B: usize>(channels: &[&[i32]], out: &mut Vec<u8>) {
     let block_size = channels.first().map_or(0, |channel| channel.len());
     out.clear();
     out.resize(block_size * channels.len() * B, 0);
-    // Stereo, by far the common case, gets a loop the compiler can keep tight.
     if let [left, right] = channels {
         let frames = out
             .chunks_exact_mut(2 * B)

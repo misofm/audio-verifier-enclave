@@ -120,18 +120,14 @@ fn fake_r2(state: Arc<R2>) -> Router {
 
 const RECORDING_ID: &str = "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0";
 
-/// The fake enclave's ciphertext of a file: its bytes reversed, then a 16-byte tail.
 fn ciphertext(file: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = file.iter().rev().copied().collect();
     out.extend_from_slice(&[0xee; 16]);
     out
 }
 
-/// The blob ID the fake enclave signs, and the fake publisher answers with unless told
-/// otherwise.
 const BLOB_ID: &str = "956rVqcCzB_6B44jO85CZhUo3hlATKF576dhMV4c3do";
 
-/// A request as received: its `Content-Length`, its query and its body.
 type Received = (Option<String>, String, Vec<u8>);
 
 #[derive(Default)]
@@ -170,7 +166,6 @@ fn fake_enclave(state: Arc<FakeEnclave>, overloaded: bool) -> Router {
                     let mut body = serde_json::to_vec(&head).unwrap();
                     body.push(b'\n');
                     body.extend_from_slice(&ciphertext);
-                    // Sent in pieces, the JSON split from its newline.
                     let split = body.len() / 3;
                     let pieces: Vec<Result<Vec<u8>, std::io::Error>> = vec![
                         Ok(body[..10].to_vec()),
@@ -207,8 +202,6 @@ fn fake_enclave(state: Arc<FakeEnclave>, overloaded: bool) -> Router {
         .with_state(state)
 }
 
-/// A Walrus publisher that stores what it is sent and answers with `answer`'s blob ID, or
-/// fails with `status`.
 #[derive(Default)]
 struct FakePublisher {
     stored: Mutex<Vec<Received>>,

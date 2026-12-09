@@ -1,22 +1,10 @@
-//! Parses the frame header at the start of each frame libFLAC decoded.
-//!
-//! libFLAC reports neither a frame's blocking strategy nor its coded number as
-//! written, and accepts overlong number encodings. Reading the header from the
-//! frame's own bytes recovers both, and checking its CRC-8 and block size against
-//! libFLAC's confirms the frame starts exactly where the previous one ended.
-
-/// The header fields libFLAC does not report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FrameHeader {
-    /// Variable blocking: the coded number is a sample number, not a frame number.
     pub variable: bool,
-    /// The coded frame or sample number.
     pub number: u64,
-    /// Samples per channel.
     pub block_size: u32,
 }
 
-/// Parses the header at the start of `bytes`, a whole frame.
 pub(crate) fn parse(bytes: &[u8]) -> Result<FrameHeader, &'static str> {
     let mut reader = Reader { bytes, at: 0 };
     let [sync, flags, sizes, _layout] = reader.array()?;
@@ -74,8 +62,6 @@ impl Reader<'_> {
         Ok(array)
     }
 
-    /// Reads a frame or sample number in FLAC's extended UTF-8 coding, at most
-    /// `max_len` bytes long and in its shortest form (RFC 9639 9.1.5).
     fn coded_number(&mut self, max_len: u32) -> Result<u64, &'static str> {
         let first = self.byte()?;
         let len = first.leading_ones();
@@ -93,8 +79,6 @@ impl Reader<'_> {
             }
             value = value << 6 | u64::from(byte & 0x3f);
         }
-        // A `len`-byte coding holds 5 * len + 1 bits and a one-byte coding 7, so
-        // the shortest form uses `len` bytes only from the next power up.
         let shorter_bits = if len == 2 { 7 } else { 5 * (len - 1) + 1 };
         if value < 1 << shorter_bits {
             return Err("overlong coded number");
@@ -103,7 +87,6 @@ impl Reader<'_> {
     }
 }
 
-/// CRC-8 with polynomial x^8 + x^2 + x + 1, as in the FLAC frame header.
 fn crc8(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0, |crc, &byte| {
         (0..8).fold(crc ^ byte, |crc, _| {
@@ -120,7 +103,6 @@ fn crc8(bytes: &[u8]) -> u8 {
 mod tests {
     use super::*;
 
-    /// Encodes `value` in exactly `len` bytes of FLAC's extended UTF-8 coding.
     fn coded(value: u64, len: u32) -> Vec<u8> {
         if len == 1 {
             return vec![value as u8];
@@ -134,7 +116,6 @@ mod tests {
         bytes
     }
 
-    /// A 4096-sample frame header carrying `number`, CRC-8 included.
     fn header(variable: bool, number: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0xff, if variable { 0xf9 } else { 0xf8 }, 0xc9, 0x18];
         bytes.extend_from_slice(number);

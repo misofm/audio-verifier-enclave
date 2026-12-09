@@ -1,5 +1,3 @@
-//! The service through its router: `/health`, `/attest` and `/measure`.
-
 use std::{
     path::Path,
     sync::{Mutex, mpsc},
@@ -34,7 +32,6 @@ use walrus_core::BlobId;
 
 type Chunk = Result<Bytes, std::io::Error>;
 
-/// `/measure` jobs the test routers run at once.
 const JOBS: usize = 2;
 
 fn context() -> NautilusContext {
@@ -48,8 +45,6 @@ fn router() -> Router {
     app(context(), Limits::new(JOBS))
 }
 
-/// The image's pins with a policy package and a key server key of the tests' own, so a test
-/// can open the sealed DEK.
 fn test_pins() -> (Pins, ibe::MasterKey) {
     let (master_key, pk) = ibe::generate_key_pair(&mut StdRng::seed_from_u64(5));
     let pins = Pins {
@@ -74,10 +69,8 @@ fn request(method: &str, uri: &str, body: impl Into<Body>) -> Request<Body> {
         .expect("request")
 }
 
-/// The Recording the tests seal masters to.
 const RECORDING_ID: [u8; 32] = [0xc0; 32];
 
-/// A `/measure` request declaring `length`, if any.
 fn measure_request(body: Body, length: Option<usize>) -> Request<Body> {
     let uri = format!("/measure?recording_id=0x{}", hex::encode(RECORDING_ID));
     let mut builder = Request::builder().method("POST").uri(uri);
@@ -87,7 +80,6 @@ fn measure_request(body: Body, length: Option<usize>) -> Request<Body> {
     builder.body(body).expect("request")
 }
 
-/// `parts` as a network body, one chunk each, declaring `length`.
 fn chunked(parts: Vec<&[u8]>, length: usize) -> Request<Body> {
     let chunks: Vec<Chunk> = parts
         .into_iter()
@@ -96,19 +88,16 @@ fn chunked(parts: Vec<&[u8]>, length: usize) -> Request<Body> {
     measure_request(Body::from_stream(stream::iter(chunks)), Some(length))
 }
 
-/// `bytes` as a network body in chunks of at most `chunk` bytes.
 fn streamed(bytes: &[u8], chunk: usize) -> Request<Body> {
     chunked(bytes.chunks(chunk).collect(), bytes.len())
 }
 
-/// A body fed by hand: the request and the sender for its chunks.
 fn open_body(length: usize) -> (Request<Body>, tokio::sync::mpsc::Sender<Chunk>) {
     let (sender, mut receiver) = tokio::sync::mpsc::channel::<Chunk>(4);
     let body = Body::from_stream(stream::poll_fn(move |cx| receiver.poll_recv(cx)));
     (measure_request(body, Some(length)), sender)
 }
 
-/// The response's status, JSON and the ciphertext after it, if it is a measured master.
 async fn read(response: Response<Body>) -> (StatusCode, Value, Option<Vec<u8>>) {
     let status = response.status();
     let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
@@ -201,7 +190,6 @@ async fn attest_requires_a_nonce_and_nothing_else() {
 #[tokio::test]
 async fn attest_body_is_bounded() {
     let router = router();
-    // A declared length over the limit is refused before any of the body is read.
     let declared = Request::builder()
         .method("POST")
         .uri("/attest")
@@ -212,7 +200,6 @@ async fn attest_body_is_bounded() {
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(value["error"], "body_too_large");
 
-    // Without one, the body is refused once it delivers more than the limit.
     let body = format!(
         r#"{{ "nonce": "0a", "pad": "{}" }}"#,
         " ".repeat(ATTEST_BODY_BYTES)
@@ -228,7 +215,6 @@ async fn attest_body_is_bounded() {
     assert_eq!(value["error"], "body_too_large");
 }
 
-/// An attestor that reports each attestation and blocks it until released.
 struct Gate {
     entered: UnboundedSender<()>,
     release: Mutex<mpsc::Receiver<()>>,
@@ -296,8 +282,6 @@ async fn unknown_routes_and_methods_get_json_errors() {
     }
 }
 
-/// The payload `body` signed for `facts`: its blob ID and sealed DEK, which must be the blob ID
-/// of `ciphertext` and a Seal encryption to it under `pins`.
 fn payload(
     body: &MeasureResponse,
     facts: &AudioFacts,
@@ -324,7 +308,6 @@ fn payload(
     AudioPayload::new(RECORDING_ID, facts.clone(), blob_id.0, sealed_dek)
 }
 
-/// Opens the sealed DEK with the key server's master key and decrypts `ciphertext`.
 fn open(
     payload: &AudioPayload,
     ciphertext: &[u8],
@@ -348,8 +331,6 @@ fn open(
     tink::decrypt(&dek, MASTER_ASSOCIATED_DATA, ciphertext).expect("the ciphertext opens")
 }
 
-/// Rebuilds both signed messages from `audio` and `file` and checks `body`'s signatures over
-/// them, and that neither verifies under the other's intent.
 fn verify(ctx: &NautilusContext, body: &MeasureResponse, audio: &AudioPayload, file: &[u8]) {
     let signed_audio = SignedResponse {
         response: IntentMessage {
@@ -430,7 +411,6 @@ async fn file_is_encrypted_sealed_and_signed_twice_however_chunked() {
         assert_eq!(open(&payload, &ciphertext, &pins, &master_key), bytes);
         blob_ids.push(body.audio.data.blob_id);
     }
-    // Every request has its own DEK, salt and nonce prefix, so its own ciphertext.
     blob_ids.sort();
     blob_ids.dedup();
     assert_eq!(blob_ids.len(), 5);
@@ -452,7 +432,6 @@ async fn the_image_pins_seal_to_the_committee_key_server() {
     );
 }
 
-/// `canonical` with a codec-style VORBIS_COMMENT and 8 KiB of PADDING after STREAMINFO.
 fn tagged(canonical: &[u8]) -> Vec<u8> {
     let vendor = b"reference libFLAC 1.5.0 20250211";
     let mut comment = (vendor.len() as u32).to_le_bytes().to_vec();
@@ -490,7 +469,6 @@ async fn tags_do_not_change_the_audio_but_are_in_the_file_binding() {
     );
     let payload = payload(&body, &measured, &ciphertext, &pins);
     verify(&ctx, &body, &payload, &tagged);
-    // The whole file is encrypted, its tags included.
     assert_eq!(open(&payload, &ciphertext, &pins, &master_key), tagged);
 }
 
@@ -537,7 +515,6 @@ async fn rejected_files_get_the_library_verdict_unsigned_however_chunked() {
         let mut requests: Vec<Request<Body>> = [1, 7, 4096, usize::MAX]
             .map(|chunk| streamed(&bytes, chunk))
             .into();
-        // Split where the canonical file ends: a trailer arrives alone in the last chunk.
         if bytes.len() > canonical.len() {
             let (file, trailer) = bytes.split_at(canonical.len());
             requests.push(chunked(vec![file, trailer], bytes.len()));
@@ -622,7 +599,6 @@ async fn excessive_decoded_work_is_refused_before_the_body_arrives() {
         .send(Ok(Bytes::copy_from_slice(&bytes[..42])))
         .await
         .expect("send");
-    // The rest of the body never arrives: the verdict comes from STREAMINFO alone.
     let (status, value) = send(&router(), request).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
@@ -684,7 +660,6 @@ async fn stalled_body_times_out() {
     assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
     assert_eq!(value["error"], "body_read_timeout");
     drop(sender);
-    // The permit came back with the stalled request.
     assert_eq!(
         send(&router, streamed(&bytes, 4096)).await.0,
         StatusCode::OK
@@ -700,8 +675,6 @@ async fn request_deadline_covers_the_whole_measurement() {
     assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
     assert_eq!(value["error"], "request_timeout");
     drop(sender);
-    // The decoder stops once its input ends and returns the permit: the next request is not
-    // refused for concurrency, and gets a deadline of its own.
     let mut status = StatusCode::TOO_MANY_REQUESTS;
     for _ in 0..100 {
         let (request, sender) = open_body(bytes.len());

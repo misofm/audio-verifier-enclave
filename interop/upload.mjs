@@ -1,15 +1,3 @@
-// The encrypted upload with the browser's code: @misofm/sdk (built, `bun run build`) decodes and
-// verifies the enclave's signed upload key, seals a FLAC file with HPKE in 1 MiB frames, and
-// the enclave's `/upload` measures it; then each kind of tampering must be refused. Run against
-// the dev server (`cargo run --release -p audio-verifier-enclave --example dev_server`):
-//
-//   node interop/upload.mjs <sdk checkout> <flac> [enclave URL, http://127.0.0.1:3000]
-//
-// with NETWORK=mainnet against a dev server built with `--features mainnet`; testnet by default.
-//
-// The dev server's key is not registered on chain, so the chain check (`AudioVerifier.uploadKey`)
-// is not run here; its signature check is.
-
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
@@ -38,7 +26,6 @@ const key = await Effect.runPromise(sdk.decodeUploadKey(keyJson));
 assert.equal(await sdk.uploadKeySignatureValid(key), true, 'the upload key verifies');
 assert.equal(await sdk.uploadKeySignatureValid({ ...key, x25519PublicKey: new Uint8Array(32) }), false);
 
-/** Seals `file` for `recording` into the start record and frames. */
 const seal = async ({ recording = RECORDING, expiresMs = key.expiresMs, target = key } = {}) => {
   const sender = await sdk.openUploadSender({ key: { x25519PublicKey: target.x25519PublicKey, expiresMs }, policyId: POLICY, recordingId: recording, fileSize: BigInt(file.length) });
   const frames = [];
@@ -53,8 +40,6 @@ const record = (bytes) => {
   out.set(bytes, 4);
   return out;
 };
-/** POSTs the records to `/upload`. A refusal can arrive before the body is sent, so the answer is
- * read even when writing the rest of the body fails. */
 const post = (start, frames) =>
   new Promise((resolve, reject) => {
     const body = Buffer.concat([record(start), ...frames.map(record)]);
@@ -74,7 +59,6 @@ const post = (start, frames) =>
     request.end(body);
   });
 
-// 1. The upload measures the file: its SHA-256 and size are signed.
 const good = await seal();
 assert.ok(good.frames.length >= 2, 'the file needs at least two frames');
 const done = await post(good.start, good.frames);
@@ -85,7 +69,6 @@ assert.equal(done.measured.public_key, keyJson.public_key);
 const measurement = await Effect.runPromise(sdk.decodeMeasurement(done.measured));
 console.log(`measured ${file.length} bytes in ${good.frames.length} frames in ${done.seconds.toFixed(2)} s: ${measurement.pcm.channels} ch, ${measurement.pcm.bitDepth}-bit, ${measurement.pcm.sampleRateHz} Hz, blake3 ${fileBlake3.slice(0, 16)}…, blob ${done.measured.audio.blob_id}`);
 
-// 2. Tampering is refused.
 const swap = (frames, a, b) => frames.map((f, i) => (i === a ? frames[b] : i === b ? frames[a] : f));
 const flip = (frames, index, at) => frames.map((f, i) => (i === index ? f.map((byte, j) => (j === at ? byte ^ 1 : byte)) : f));
 const otherRecording = new TextEncoder().encode(JSON.stringify({ ...good.startJson, recording_id: '0x' + 'c1'.repeat(32) }));
@@ -97,7 +80,6 @@ const cases = [
   ['a changed byte', good.start, flip(good.frames, 1, 40), 'upload_rejected'],
   ['the final frame missing', good.start, good.frames.slice(0, -1), 'upload_rejected'],
   ['another recording ID in info', otherRecording, good.frames, 'upload_rejected'],
-  // Refused on the start record, before any frame is read: only the record is sent.
   ['an expired upload key', expired.start, [], 'upload_key_expired'],
   ['another X25519 key', otherKey.start, otherKey.frames, 'upload_rejected'],
 ];

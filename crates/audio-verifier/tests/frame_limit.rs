@@ -1,7 +1,3 @@
-//! Frames over `libflac::MAX_FRAME_BYTES` (2^24 - 1, the most STREAMINFO can declare) are
-//! refused however they are read, and a frame that never ends stops the decoder after
-//! `MAX_PENDING_BYTES`, instead of holding the whole file.
-
 mod common;
 
 use std::io::{self, Read};
@@ -12,7 +8,6 @@ use libflac::{MAX_FRAME_BYTES, MAX_PENDING_BYTES};
 
 const LIMIT_MESSAGE: &str = "frame 0 at byte 42 is over 16777215 bytes";
 
-/// Hands out at most `chunk` bytes per read.
 struct Chunked<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -28,13 +23,8 @@ impl Read for Chunked<'_> {
     }
 }
 
-/// A valid one-frame, 16-sample, mono, 24-bit, 44.1 kHz file whose frame is exactly
-/// `frame_bytes` long: a FIXED order-0 subframe whose residuals are Rice codes with parameter 0
-/// and long unary prefixes, up to 2^24 - 1 bits each, which libFLAC does not limit.
 fn big_frame_file(frame_bytes: usize) -> Vec<u8> {
     const SAMPLES: usize = 16;
-    // 7 header bytes and the CRC-16; then the subframe header (8 bits) and the residual's
-    // method, partition order and parameter (10 bits), and one stop bit per residual.
     let zeros = 8 * (frame_bytes - 9) - 18 - SAMPLES;
     let mut prefixes = vec![zeros / SAMPLES; SAMPLES];
     prefixes[0] += zeros % SAMPLES;
@@ -64,8 +54,8 @@ fn big_frame_file(frame_bytes: usize) -> Vec<u8> {
     let mut frame = vec![0xff, 0xf8, 0x69, 0x0c, 0x00, (SAMPLES - 1) as u8];
     frame.push(crc8(&frame));
     let mut bits = BitWriter::default();
-    bits.write(0x10, 8); // FIXED, order 0
-    bits.write(0, 10); // RICE, partition order 0, parameter 0
+    bits.write(0x10, 8);
+    bits.write(0, 10);
     for prefix in prefixes {
         bits.zeros(prefix);
         bits.write(1, 1);
@@ -78,8 +68,6 @@ fn big_frame_file(frame_bytes: usize) -> Vec<u8> {
     out
 }
 
-/// STREAMINFO for 4096-sample stereo 16-bit frames of unknown size, one frame header, a FIXED
-/// order-0 subframe with Rice parameter 0, then zero bytes: a unary prefix that never ends.
 fn unterminated_head() -> Vec<u8> {
     let mut head = fixture("s16_stereo_44100.flac")[..42].to_vec();
     head[4] |= 0x80;
@@ -93,7 +81,6 @@ fn unterminated_head() -> Vec<u8> {
     head
 }
 
-/// [`unterminated_head`] and `zeros` zero bytes, made as they are read.
 struct Unterminated {
     head: Vec<u8>,
     zeros: u64,
@@ -162,7 +149,6 @@ fn unterminated_frame_stops_the_reader_after_the_limit() {
     };
     let streamed = measure_reader(&mut reader).map(|(audio, _)| audio);
     assert_eq!(streamed, Err(Error::Decode(LIMIT_MESSAGE.into())));
-    // At most one 8 KiB read past the limit, which counts from the end of the metadata.
     assert!(reader.sent > MAX_FRAME_BYTES, "{}", reader.sent);
     assert!(
         reader.sent <= 42 + MAX_PENDING_BYTES + 8192,
@@ -170,7 +156,6 @@ fn unterminated_frame_stops_the_reader_after_the_limit() {
         reader.sent
     );
 
-    // The same file, read whole, is refused at the same place.
     let mut bytes = unterminated_head();
     bytes.resize(bytes.len() + (20 << 20), 0);
     assert_eq!(measure(&bytes), streamed);

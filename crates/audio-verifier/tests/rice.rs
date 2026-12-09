@@ -1,10 +1,3 @@
-//! Rice codes whose unary prefix exceeds libFLAC's limit (`UINT32_MAX >> parameter`). Vendored
-//! libFLAC 1.5.0 checked the limit only when the whole prefix was already in its bit buffer;
-//! a prefix that ran into the end of the buffered input took an unchecked path that wrapped
-//! `msbs << parameter`, so such a file decoded to PCM other decoders do not produce, and its
-//! verdict depended on where libFLAC's reads ended. `patches/0001-rice-tail-unary-limit.patch`
-//! adds the check; every read pattern now rejects these files, with the same error.
-
 mod common;
 
 use std::io::{self, Read};
@@ -13,7 +6,6 @@ use audio_verifier::{AudioFacts, Error, measure, measure_reader};
 use common::{BitWriter, crc8, crc16, fixture, utf8_number};
 use md5::{Digest as _, Md5};
 
-/// Hands out at most `chunk` bytes per read.
 struct Chunked<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -29,8 +21,6 @@ impl Read for Chunked<'_> {
     }
 }
 
-/// Measures `bytes` read whole, then in several chunk sizes and split in two at every
-/// `step`-th offset, and requires the same result, error included, from each.
 fn same_everywhere(bytes: &[u8], step: usize) -> Result<AudioFacts, Error> {
     let whole = measure(bytes);
     for chunk in [1, 7, 100, 4096, 9000] {
@@ -50,10 +40,6 @@ fn same_everywhere(bytes: &[u8], step: usize) -> Result<AudioFacts, Error> {
     whole
 }
 
-/// A one-frame, 16-sample, mono, 16-bit, 44.1 kHz file. Its first residual is a Rice-2 code
-/// with parameter 20 and a unary prefix of `zeros` bits, the rest are zero. STREAMINFO's MD5 is
-/// that of 16 zero samples, which the unchecked path decoded for 4096 zeros: `4096 << 20` wraps
-/// to 0.
 fn overlong_rice(zeros: usize) -> Vec<u8> {
     let mut out = b"fLaC".to_vec();
     out.extend([0x80, 0, 0, 34]);
@@ -67,10 +53,10 @@ fn overlong_rice(zeros: usize) -> Vec<u8> {
     let mut frame = vec![0xff, 0xf8, 0x69, 0x08, 0x00, 15];
     frame.push(crc8(&frame));
     let mut bits = BitWriter::default();
-    bits.write(0x10, 8); // FIXED, order 0
-    bits.write(0b01, 2); // RICE2
-    bits.write(0, 4); // partition order 0
-    bits.write(20, 5); // Rice parameter
+    bits.write(0x10, 8);
+    bits.write(0b01, 2);
+    bits.write(0, 4);
+    bits.write(20, 5);
     bits.zeros(zeros);
     bits.write(1, 1);
     bits.write(0, 20);
@@ -85,8 +71,6 @@ fn overlong_rice(zeros: usize) -> Vec<u8> {
     out
 }
 
-/// [`overlong_rice`] after a PADDING block of `padding` bytes, so the code sits deeper in the
-/// input and, for some paddings, across libFLAC's 8 KiB refill.
 fn padded(padding: usize) -> Vec<u8> {
     let base = overlong_rice(4096);
     let mut out = base[..42].to_vec();
@@ -98,9 +82,6 @@ fn padded(padding: usize) -> Vec<u8> {
     out
 }
 
-/// A canonical file, STREAMINFO alone: `lead` silent VERBATIM frames of 16 samples, then the
-/// overlong-Rice frame as frame `lead`. main@595329a accepted this shape, read whole, for some
-/// `lead`.
 fn canonical_with_lead(lead: u32) -> Vec<u8> {
     let base = overlong_rice(4096);
     let total = 16 * (u64::from(lead) + 1);
@@ -166,11 +147,8 @@ fn canonical_file_with_an_overlong_rice_code_is_rejected() {
 
 #[test]
 fn rice_codes_up_to_the_limit_still_decode() {
-    // With no prefix the file is valid: 16 zero samples.
     let audio = same_everywhere(&overlong_rice(0), 1).expect("valid");
     assert_eq!(audio.samples_per_channel, 16);
-    // 4095 is the longest prefix parameter 20 allows. It decodes, to a residual too large for
-    // 16 bits; one more bit is refused by the Rice reader itself.
     for zeros in [4094, 4095] {
         let error = same_everywhere(&overlong_rice(zeros), 1).expect_err("out of range");
         assert!(

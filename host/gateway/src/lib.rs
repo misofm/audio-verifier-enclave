@@ -1,11 +1,3 @@
-//! The parent instance's gateway to the enclave. `GET /upload` is a WebSocket that relays a
-//! browser's encrypted upload (HPKE, to a key only the enclave holds) into the enclave's
-//! `/upload`, and stores the encrypted master the enclave returns in R2 through a presigned
-//! `PUT`. `POST /measure`, for masters uploaded before, downloads a file from an R2 presigned
-//! URL, streams it into the enclave's `/measure`, and streams the encrypted master to a Walrus
-//! publisher. `POST /attest` and `GET /health` pass through. It keeps no state; callers retry
-//! on 429 and 5xx.
-
 mod enclave;
 mod policy;
 mod upload;
@@ -40,40 +32,26 @@ pub use enclave::Enclave;
 pub use policy::{PublicResolver, R2_HOST_SUFFIX, UrlPolicy, is_public};
 pub use walrus::{MEASURED_MASTER_TYPE, Publisher};
 
-/// Largest file `/measure` forwards, the enclave's own limit.
 pub const MAX_FILE_BYTES: u64 = 256 << 20;
 
-/// Largest accepted `/attest` body, the enclave's own limit.
 pub const ATTEST_BODY_BYTES: usize = 4 << 10;
 
-/// Largest accepted `/measure` body, the JSON holding the URL.
 const MEASURE_BODY_BYTES: usize = 16 << 10;
 
-/// Deadline for `/attest` and `/health`.
 const PASSTHROUGH_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The gateway's settings.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The enclave's HTTP service, through the TCP-to-vsock bridge.
     pub enclave: SocketAddr,
-    /// Which download URLs are accepted.
     pub policy: UrlPolicy,
-    /// `/measure` requests at once; more get 429 `overloaded`.
     pub max_in_flight: usize,
-    /// Deadline for a TCP connection, to the download or the enclave.
     pub connect_timeout: Duration,
-    /// A download that delivers nothing for this long fails.
     pub idle_timeout: Duration,
-    /// Deadline for `/measure` up to the enclave's answer: the enclave allows 600 s for the body
-    /// and measurement. The upload has [`Publisher::timeout`] after it.
     pub request_timeout: Duration,
-    /// The Walrus publisher that stores the ciphertexts.
     pub publisher: Publisher,
 }
 
 impl Config {
-    /// The defaults, with the enclave at `enclave`.
     pub fn new(enclave: SocketAddr) -> Self {
         Self {
             enclave,
@@ -87,8 +65,6 @@ impl Config {
     }
 }
 
-/// The download client: no proxy, no redirects, rustls with the bundled web PKI roots, and the
-/// config's timeouts, resolving names through `resolver`.
 pub fn download_client<R: Resolve + 'static>(
     config: &Config,
     resolver: R,
@@ -103,8 +79,6 @@ pub fn download_client<R: Resolve + 'static>(
         .build()
 }
 
-/// The upload client: no proxy, no redirects, rustls with the bundled web PKI roots. The
-/// publisher is the operator's choice, so its address is not checked.
 pub fn upload_client(config: &Config) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .no_proxy()
@@ -121,7 +95,6 @@ struct Gateway {
     in_flight: Arc<Semaphore>,
 }
 
-/// Builds the gateway's router: `client` downloads, `uploads` stores on Walrus.
 pub fn app(config: Config, client: reqwest::Client, uploads: reqwest::Client) -> Router {
     let gateway = Gateway {
         enclave: Enclave::new(config.enclave, config.connect_timeout),
@@ -141,7 +114,6 @@ pub fn app(config: Config, client: reqwest::Client, uploads: reqwest::Client) ->
         .fallback(not_found)
 }
 
-/// A JSON error in the enclave's `{ error, message }` shape.
 fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
     let body = serde_json::json!({ "error": error, "message": message.into() });
     (status, Json(body)).into_response()
@@ -158,8 +130,6 @@ fn enclave_unavailable(message: String) -> Response {
     refuse(StatusCode::BAD_GATEWAY, "enclave_unavailable", message)
 }
 
-/// A download or upload error and its causes, without the URL, whose query holds the presigned
-/// signature.
 fn describe(error: reqwest::Error) -> String {
     let error = error.without_url();
     let mut message = error.to_string();
@@ -175,11 +145,9 @@ fn describe(error: reqwest::Error) -> String {
 #[serde(deny_unknown_fields)]
 struct MeasureBody {
     url: String,
-    /// The Recording's object ID, which the enclave seals the master's key to.
     recording_id: String,
 }
 
-/// A 32-byte object ID as hex, with or without `0x`.
 fn is_object_id(value: &str) -> bool {
     let digits = value.strip_prefix("0x").unwrap_or(value);
     digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -231,7 +199,6 @@ async fn measure(State(gateway): State<Arc<Gateway>>, request: Request) -> Respo
     }
 }
 
-/// Up to the enclave's answer: the request, the download, and the enclave's response head.
 #[allow(clippy::result_large_err)]
 async fn measure_within_deadline(
     gateway: &Gateway,
@@ -344,7 +311,6 @@ async fn passthrough(forward: impl Future<Output = Result<Response, Response>>) 
     }
 }
 
-/// Reads a body of at most `limit` bytes, refusing it as soon as it declares or delivers more.
 #[allow(clippy::result_large_err)]
 async fn read_small(request: Request, limit: usize) -> Result<Bytes, Response> {
     let too_large = || {
@@ -374,8 +340,6 @@ async fn read_small(request: Request, limit: usize) -> Result<Bytes, Response> {
 
 type ByteStream = Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>;
 
-/// The download as the enclave request's body: exactly `Content-Length` bytes, or an error
-/// that is also recorded in `failure`, so that a failed send can be told from a failed enclave.
 struct DownloadBody {
     stream: ByteStream,
     remaining: u64,

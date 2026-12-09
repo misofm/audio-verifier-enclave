@@ -13,8 +13,6 @@ const KNOWN_PCM_DIGESTS: [(&str, &[u8], &str); 2] = [
     ),
 ];
 
-/// Checks the decoder and the PCM digest against recorded answers in a few milliseconds, so that
-/// a build that computes wrongly on this CPU can refuse to start.
 pub fn self_test() -> Result<(), Error> {
     for (name, flac, expected) in KNOWN_PCM_DIGESTS {
         let digest = measure(flac)?.pcm_digest;

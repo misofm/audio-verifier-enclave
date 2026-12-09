@@ -1,11 +1,3 @@
-//! `POST /measure`: the FLAC file as a streamed body, measured and encrypted as it arrives.
-//!
-//! Chunks go through a bounded channel to `measure_reader` on the blocking pool, which encrypts
-//! each one as it takes it, so a request holds the decoder's window, the queued chunks and the
-//! ciphertext. Once the file is measured, the same job computes the ciphertext's Walrus blob ID
-//! and seals the DEK to it. The response is the signed JSON, a newline, then the ciphertext; the
-//! job's permit is held until the ciphertext is sent.
-
 use std::{io, sync::Arc, time::Duration};
 
 use audio_verifier::{AudioFacts, FileStats, measure_reader};
@@ -31,18 +23,12 @@ use crate::{
     tink::{Encryptor, KEY_BYTES},
 };
 
-/// Body chunks queued for the decoder before the route stops reading.
 const QUEUED_CHUNKS: usize = 16;
 
-/// The media type of a `/measure` response: the JSON of [`crate::MeasureResponse`], a newline,
-/// then `ciphertext_size` bytes of ciphertext.
 pub const MEASURED_MASTER_TYPE: &str = "application/vnd.miso.measured-master";
 
-/// Ciphertext sent per response chunk; each is a copy, so a stalled reader never holds the
-/// whole ciphertext.
 const SEND_CHUNK: usize = 1 << 20;
 
-/// A measured and encrypted file.
 struct Sealed {
     facts: AudioFacts,
     file: FileStats,
@@ -56,8 +42,6 @@ enum Failure {
     Internal(String),
 }
 
-/// Measures the file from `reader`, encrypting what it reads, then derives the blob ID and the
-/// sealed DEK. The DEK never leaves this function.
 fn measure_and_seal(
     receiver: mpsc::Receiver<io::Result<Bytes>>,
     declared: u64,
@@ -95,8 +79,6 @@ fn measure_and_seal(
     })
 }
 
-/// The `recording_id` query parameter: the 32-byte object ID of the Recording the master is
-/// sealed to, as hex with or without `0x`.
 fn recording_id(request: &Request) -> Result<[u8; 32], String> {
     let query = request.uri().query().unwrap_or_default();
     let mut values = query
@@ -108,7 +90,6 @@ fn recording_id(request: &Request) -> Result<[u8; 32], String> {
     object_id(value)
 }
 
-/// A Recording's 32-byte object ID from hex, with or without `0x`.
 pub(crate) fn object_id(value: &str) -> Result<[u8; 32], String> {
     let digits = value.strip_prefix("0x").unwrap_or(value);
     let invalid = || format!("recording_id {value:?} is not a 32-byte hex object ID");
@@ -159,9 +140,6 @@ pub(crate) async fn measure(State(service): State<Arc<Service>>, request: Reques
     }
 }
 
-/// Measures, encrypts and seals the `declared` bytes of plaintext that `deliver` sends, and
-/// answers the measured master. `deliver` refuses a body that does not arrive whole, and stops
-/// as soon as the decoder does; the decoder's verdict is then the answer.
 pub(crate) async fn run<D, F>(
     service: &Service,
     permit: OwnedSemaphorePermit,
@@ -175,9 +153,6 @@ where
 {
     let (sender, receiver) = mpsc::channel(QUEUED_CHUNKS);
     let pins = Arc::clone(&service.pins);
-    // The permit is held until the job stops, also when this future is dropped at the
-    // deadline: dropping `sender` ends its input, so it stops soon after. A job that succeeds
-    // hands the permit on to the response, with the ciphertext.
     let job = spawn_blocking(move || {
         let sealed = measure_and_seal(receiver, declared, &recording_id, &pins);
         (sealed, permit)
@@ -218,8 +193,6 @@ where
     respond(head, ciphertext, permit, service.limits)
 }
 
-/// The response: `head`, then `ciphertext` from a task that holds `permit` until it has sent
-/// it, or until the reader stalls for the chunk timeout or the response passes its deadline.
 fn respond(
     head: Vec<u8>,
     ciphertext: Vec<u8>,
@@ -252,9 +225,6 @@ fn respond(
     response
 }
 
-/// Forwards `body` to the decoder until it ends or the decoder stops. A body that stalls, fails,
-/// or delivers other than `declared` bytes is refused, and the decoder is sent a read error, so
-/// it never accepts a partial or overlong body.
 #[allow(clippy::result_large_err)]
 async fn deliver(
     body: Body,
@@ -268,7 +238,6 @@ async fn deliver(
     let refused = loop {
         let next = tokio::select! {
             next = timeout(chunk_timeout, stream.next()) => next,
-            // The decoder has stopped, and its verdict is final: stop reading the body.
             () = sender.closed() => return Ok(()),
         };
         let chunk = match next {
@@ -301,7 +270,6 @@ async fn deliver(
     Err(refused)
 }
 
-/// The body's chunks, read synchronously by the decoder and encrypted as each arrives.
 struct ChannelReader {
     receiver: mpsc::Receiver<io::Result<Bytes>>,
     current: Bytes,

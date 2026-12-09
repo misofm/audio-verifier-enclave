@@ -11,11 +11,8 @@ use hyper::{body::Incoming, client::conn::http1};
 use hyper_util::rt::TokioIo;
 use tokio::{net::TcpStream, task::JoinHandle, time::timeout};
 
-/// Largest enclave response relayed; an attestation document is about 10 KiB of hex.
 const RESPONSE_BYTES: usize = 1 << 20;
 
-/// The enclave's HTTP service, through the TCP-to-vsock bridge. Each request has its own
-/// connection, closed once its response has been read.
 #[derive(Debug, Clone)]
 pub struct Enclave {
     addr: SocketAddr,
@@ -31,7 +28,6 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// An enclave response whose body is still being read, and the connection it arrives on.
 pub struct Opened {
     pub response: Response<Incoming>,
     pub(crate) _connection: AbortOnDrop,
@@ -47,9 +43,6 @@ impl Enclave {
         }
     }
 
-    /// Sends `request` and returns the response as soon as its head has arrived, also while
-    /// the request body is still being sent. Dropping it closes the connection, and with it the
-    /// request body.
     pub async fn open<B>(&self, mut request: Request<B>) -> Result<Opened, String>
     where
         B: Body<Data = Bytes> + Send + 'static,
@@ -78,7 +71,6 @@ impl Enclave {
         })
     }
 
-    /// Sends `request` and reads the whole response, as [`Enclave::open`] does.
     pub async fn send<B>(&self, request: Request<B>) -> Result<Response<AxumBody>, String>
     where
         B: Body<Data = Bytes> + Send + 'static,
@@ -88,7 +80,6 @@ impl Enclave {
     }
 }
 
-/// Reads an opened response whole, at most [`RESPONSE_BYTES`], keeping its status and type.
 pub async fn relay(opened: Opened) -> Result<Response<AxumBody>, String> {
     let (parts, body) = opened.response.into_parts();
     let bytes = Limited::new(body, RESPONSE_BYTES)

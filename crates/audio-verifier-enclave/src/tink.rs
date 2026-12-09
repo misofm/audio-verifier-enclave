@@ -1,15 +1,3 @@
-//! Tink streaming AEAD `AES256_GCM_HKDF_1MB`, the `AesGcmHkdfStreaming` wire format byte for
-//! byte, as app-v2's `src/posts/tink.ts` writes it with 64 KiB segments:
-//!
-//! - **Key.** The 32-byte DEK is HKDF's input key. The ciphertext's AES-256 key is
-//!   HKDF-SHA256(ikm = DEK, salt = the header's salt, info = associated data), 32 bytes.
-//! - **Header** (40 bytes): its own length (one byte, 40), a random 32-byte salt and a random
-//!   7-byte nonce prefix.
-//! - **Segments.** The ciphertext is cut in [`SEGMENT_BYTES`] segments, the header counting in
-//!   the first. Each is AES-GCM with a 16-byte tag and no associated data, under the nonce
-//!   `prefix ‖ u32be(index) ‖ last` (`last` 1 on the final segment, else 0). The final segment
-//!   may be full; an empty plaintext is one empty final segment.
-
 use aes_gcm::{
     Aes256Gcm, KeyInit as _, Nonce,
     aead::{AeadInPlace as _, consts::U12},
@@ -17,20 +5,15 @@ use aes_gcm::{
 use hkdf::Hkdf;
 use sha2::Sha256;
 
-/// Bytes of the DEK, the HKDF input key.
 pub const KEY_BYTES: usize = 32;
 const SALT_BYTES: usize = KEY_BYTES;
 const NONCE_PREFIX_BYTES: usize = 7;
-/// The header: its length byte, the salt and the nonce prefix.
 pub const HEADER_BYTES: usize = 1 + SALT_BYTES + NONCE_PREFIX_BYTES;
-/// The AES-GCM tag that ends every segment.
 pub const TAG_BYTES: usize = 16;
-/// A ciphertext segment, the header counted in the first: Tink's `AES256_GCM_HKDF_1MB`.
 pub const SEGMENT_BYTES: usize = 1 << 20;
 const FIRST_PLAINTEXT: usize = SEGMENT_BYTES - HEADER_BYTES - TAG_BYTES;
 const PLAINTEXT: usize = SEGMENT_BYTES - TAG_BYTES;
 
-/// The ciphertext's size for `plaintext` bytes.
 pub fn ciphertext_size(plaintext: u64) -> u64 {
     let first = FIRST_PLAINTEXT as u64;
     let segments = if plaintext <= first {
@@ -41,22 +24,16 @@ pub fn ciphertext_size(plaintext: u64) -> u64 {
     HEADER_BYTES as u64 + plaintext + segments * TAG_BYTES as u64
 }
 
-/// Encrypts a stream into one ciphertext in memory, a segment at a time.
 pub struct Encryptor {
     cipher: Aes256Gcm,
     prefix: [u8; NONCE_PREFIX_BYTES],
     index: u32,
-    /// The header and the sealed segments, then the plaintext of the open segment.
     out: Vec<u8>,
-    /// Where the open segment's plaintext starts in `out`.
     open: usize,
-    /// Plaintext bytes taken.
     taken: u64,
 }
 
 impl Encryptor {
-    /// Starts a ciphertext under `dek` and `associated_data`, with a fresh salt and nonce prefix
-    /// from `rng`, its buffer sized for `plaintext` bytes.
     pub fn new(
         dek: &[u8; KEY_BYTES],
         associated_data: &[u8],
@@ -70,7 +47,6 @@ impl Encryptor {
         Self::with_header(dek, associated_data, salt, prefix, plaintext)
     }
 
-    /// [`Encryptor::new`] with a given salt and nonce prefix, for known-answer tests.
     pub fn with_header(
         dek: &[u8; KEY_BYTES],
         associated_data: &[u8],
@@ -113,7 +89,6 @@ impl Encryptor {
         nonce.into()
     }
 
-    /// Seals the open segment in place and appends its tag.
     fn seal(&mut self, last: bool) {
         let nonce = self.nonce(last);
         let tag = self
@@ -125,8 +100,6 @@ impl Encryptor {
         self.open = self.out.len();
     }
 
-    /// Takes the next plaintext bytes. A segment is sealed as soon as a byte arrives after it
-    /// is full, so the final segment is known only at [`Encryptor::finish`].
     pub fn update(&mut self, mut data: &[u8]) {
         self.taken += data.len() as u64;
         while !data.is_empty() {
@@ -141,19 +114,16 @@ impl Encryptor {
         }
     }
 
-    /// Plaintext bytes taken so far.
     pub fn taken(&self) -> u64 {
         self.taken
     }
 
-    /// Seals the final segment and returns the ciphertext.
     pub fn finish(mut self) -> Vec<u8> {
         self.seal(true);
         self.out
     }
 }
 
-/// Decrypts a whole ciphertext, for tests and the self-test.
 pub fn decrypt(
     dek: &[u8; KEY_BYTES],
     associated_data: &[u8],
@@ -203,22 +173,14 @@ pub fn decrypt(
     }
 }
 
-/// SHA-256 of [`known_answer`]'s ciphertext, which Python Tink and app-v2's `tink.ts` decrypt
-/// in `interop/`.
 pub const KNOWN_ANSWER: &str = "4ea6f631f12e0c6a95652244e18fae271fc1a3da2903c9287e99ba79866c0856";
 
-/// The inputs of the known answer, as `interop/` reads them.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct KnownAnswer {
-    /// Ciphertext segment bytes.
     pub segment_bytes: usize,
-    /// The DEK, hex.
     pub dek: String,
-    /// The associated data, hex.
     pub associated_data: String,
-    /// Plaintext bytes; byte `i` is `(31 i + 7) mod 251`.
     pub plaintext_len: usize,
-    /// SHA-256 of the ciphertext, hex.
     pub ciphertext_sha256: String,
 }
 
@@ -228,8 +190,6 @@ fn known_plaintext(len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// A ciphertext of three segments from fixed inputs: the DEK `00 01 .. 1f`, the salt
-/// `40 41 .. 5f`, the nonce prefix `80 .. 86`, no associated data.
 pub fn known_answer() -> (KnownAnswer, Vec<u8>) {
     let dek: [u8; KEY_BYTES] = std::array::from_fn(|index| index as u8);
     let salt = std::array::from_fn(|index| 0x40 + index as u8);
@@ -248,8 +208,6 @@ pub fn known_answer() -> (KnownAnswer, Vec<u8>) {
     (answer, ciphertext)
 }
 
-/// Checks [`known_answer`] against [`KNOWN_ANSWER`] and decrypts it, so that a build that
-/// encrypts wrongly on this CPU can refuse to start.
 pub fn self_test() -> Result<(), &'static str> {
     let (answer, ciphertext) = known_answer();
     if answer.ciphertext_sha256 != KNOWN_ANSWER {

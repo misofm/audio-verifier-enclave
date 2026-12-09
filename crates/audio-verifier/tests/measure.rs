@@ -9,7 +9,6 @@ use common::{
     set_streaminfo, utf8_number,
 };
 
-/// Hands out at most `chunk` bytes per read, as a network body does.
 struct Chunked<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -35,16 +34,12 @@ impl Read for Chunked<'_> {
     }
 }
 
-/// Chunk sizes every case of this suite is also read in: one byte, an odd size, a page and the
-/// decoder's release threshold.
 const CHUNKS: [usize; 4] = [1, 7, 4096, 1 << 20];
 
 fn measure_streamed(bytes: &[u8], chunk: usize) -> Result<(AudioFacts, FileStats), Error> {
     measure_reader(Chunked::new(bytes, chunk))
 }
 
-/// Measures `bytes` read whole, and requires the same verdict, error included, when they are
-/// read in each of `CHUNKS`, and on success the file's length and SHA-256.
 fn measure(bytes: &[u8]) -> Result<AudioFacts, Error> {
     let result = measure_reader(bytes).map(|(audio, stats)| {
         assert_eq!(stats.len, bytes.len() as u64);
@@ -197,7 +192,6 @@ fn frame_rate_encodings_equal_to_streaminfo_are_accepted() {
     }
 }
 
-/// `canonical` with `blocks` of `(type, body)` inserted after STREAMINFO.
 fn with_metadata(canonical: &[u8], blocks: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let mut out = canonical[..42].to_vec();
     out[4] &= 0x7f;
@@ -211,7 +205,6 @@ fn with_metadata(canonical: &[u8], blocks: &[(u8, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// What `@misofm/codec` and libFLAC write: libFLAC's vendor string and no comments.
 fn codec_comment() -> Vec<u8> {
     let vendor = b"reference libFLAC 1.5.0 20250211";
     let mut body = (vendor.len() as u32).to_le_bytes().to_vec();
@@ -232,7 +225,6 @@ fn tagged_comment() -> Vec<u8> {
     body
 }
 
-/// Seek points at the first `count` frames: sample number, byte offset, samples.
 fn seektable(count: u64) -> Vec<u8> {
     let mut body = Vec::new();
     for point in 0..count {
@@ -274,7 +266,6 @@ fn tags_padding_and_seektables_do_not_change_the_audio() {
     }
 }
 
-/// `bytes` with every metadata block after STREAMINFO removed.
 fn strip_metadata(bytes: &[u8]) -> Vec<u8> {
     let mut offset = 4;
     loop {
@@ -350,7 +341,6 @@ fn metadata_may_fill_its_limit_but_not_exceed_it() {
     assert_eq!(rejects(&over), Error::MetadataTooLong);
     let many = with_metadata(&canonical, &vec![(PADDING, vec![0; 1_020]); 65]);
     assert_eq!(rejects(&many), Error::MetadataTooLong);
-    // The declared length is checked before the block is read.
     let mut huge = canonical[..42].to_vec();
     huge[4] &= 0x7f;
     huge.extend_from_slice(&[0x81, 0xff, 0xff, 0xff]);
@@ -384,11 +374,8 @@ fn rejects_other_metadata_after_streaminfo() {
 #[test]
 fn rejects_malformed_or_truncated_metadata() {
     let canonical = fixture("s16_stereo_44100.flac");
-    // A seek table that is not a whole number of 18-byte points.
     let seektable = with_metadata(&canonical, &[(SEEKTABLE, vec![0; 17])]);
     assert_eq!(rejects(&seektable), Error::SeekTableLength(17));
-    // The last-block flag is clear, but no block follows: the first frame's sync code is read
-    // as a block header of type 127.
     let mut unflagged = canonical.clone();
     unflagged[4] &= 0x7f;
     assert_eq!(rejects(&unflagged), Error::MetadataBlock(127));
@@ -850,7 +837,6 @@ fn decode_message(bytes: &[u8]) -> String {
 
 #[test]
 fn rejects_wrong_frame_number() {
-    // libFLAC itself reports a forward gap as a missing frame.
     let bytes = Synth::new(2, 16, 48_000)
         .with_frame_edit(1, FrameEdit::CodedNumber(utf8_number(2)))
         .build();
@@ -859,7 +845,6 @@ fn rejects_wrong_frame_number() {
         "libFLAC: missing frame in frame 1 at byte 4150"
     );
 
-    // A repeated number is no gap to libFLAC; the frame header check finds it.
     let bytes = Synth::new(2, 16, 48_000)
         .with_frame_edit(1, FrameEdit::CodedNumber(utf8_number(0)))
         .build();
@@ -918,12 +903,10 @@ fn rejects_sample_overrun_on_the_first_frame() {
 #[test]
 fn rejects_excessive_decoded_work_before_decoding() {
     let mut bytes = fixture("s16_stereo_44100.flac");
-    // Preserve format fields and replace the 36-bit sample count with its maximum.
     bytes[21] |= 0x0f;
     bytes[22..26].fill(0xff);
     assert_eq!(rejects(&bytes), Error::DecodedTooLarge);
     assert!(Error::DecodedTooLarge.to_string().contains("4 GiB"));
-    // Rejected from STREAMINFO alone: the frames are never read.
     assert_eq!(rejects(&bytes[..42]), Error::DecodedTooLarge);
 }
 
@@ -963,7 +946,6 @@ fn streamed_read_error_is_rejected() {
     );
 }
 
-/// A VORBIS_COMMENT body with libFLAC's vendor string and `comments`.
 fn comment_with(comments: &[&str]) -> Vec<u8> {
     let mut body = codec_comment();
     body.truncate(body.len() - 4);
@@ -1010,12 +992,9 @@ fn a_channel_mask_overrides_the_default_layout() {
         )
     };
     for (value, layout) in [
-        // 5.1 with back surrounds instead of side ones.
         ("0x3F", vec![0, 1, 2, 3, 4, 5]),
-        // Front left and right, then four channels with no speaker position.
         ("0x0003", vec![0, 1, 255, 255, 255, 255]),
         ("0x0", vec![255; 6]),
-        // Six top speakers.
         ("0x1f800", vec![11, 12, 13, 14, 15, 16]),
     ] {
         let audio = measure(&mask(value)).expect(value);
@@ -1052,7 +1031,6 @@ fn ffmpeg_layouts_are_read_from_its_files() {
         eprintln!("ffmpeg unavailable, skipping ffmpeg's channel layouts");
         return;
     }
-    // ffmpeg writes no mask for FLAC's own layouts, and 0x3f for 5.1 with back surrounds.
     for (layout, expected) in [
         ("mono", vec![2]),
         ("5.1", vec![0, 1, 2, 3, 4, 5]),

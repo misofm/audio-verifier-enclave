@@ -27,8 +27,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "[server] /measure jobs: {jobs} ({cpus} vCPUs, MemTotal {} MiB)",
         memory.map_or_else(|| "unknown".into(), |bytes| (bytes >> 20).to_string())
     );
-    // `serve_vsock` reads only the connection limits. 256 connections match the host bridge;
-    // fewer let a few idle connections lock out every request until the header timeout.
     let config = ServerConfig {
         max_connections: 256,
         header_read_timeout: Duration::from_secs(10),

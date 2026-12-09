@@ -1,6 +1,3 @@
-//! `GET /upload` against a fake enclave and a fake R2: the key, the start and the frames are
-//! relayed as records, each frame acknowledged, and the ciphertext stored with a `PUT`.
-
 use std::{
     net::SocketAddr,
     sync::{Arc, Mutex},
@@ -47,15 +44,11 @@ impl Resolve for FixedResolver {
 
 #[derive(Default)]
 struct Fakes {
-    /// The enclave's `/upload` bodies, as received.
     uploads: Mutex<Vec<Vec<u8>>>,
-    /// R2's `PUT`s: their `Content-Length` and body.
     stored: Mutex<Vec<(Option<String>, Vec<u8>)>>,
-    /// The enclave refuses every upload after this many bytes of its body.
     refuse_after: Mutex<Option<usize>>,
 }
 
-/// Splits `u32be(length) ‖ bytes` records.
 fn split_records(mut body: &[u8]) -> Vec<Vec<u8>> {
     let mut records = Vec::new();
     while !body.is_empty() {
@@ -170,8 +163,6 @@ fn start(recording_id: &str, size: u64) -> Message {
     Message::Text(start.to_string().into())
 }
 
-/// A frame of `length` plaintext bytes at `offset`: the offset, then that many bytes and a
-/// 16-byte tag's worth.
 fn frame(offset: u64, length: usize) -> Vec<u8> {
     let mut frame = offset.to_be_bytes().to_vec();
     frame.extend(std::iter::repeat_n(offset as u8, length + 16));

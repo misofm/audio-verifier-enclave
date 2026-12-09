@@ -1,13 +1,3 @@
-//! Writes what `interop/` checks with Tink and `@mysten/seal` to `<out-dir>`:
-//!
-//! - `kat.bin`, `kat.json`: the Tink known answer of [`tink::KNOWN_ANSWER`];
-//! - `response.json`, `ciphertext.bin`: `/measure` of `<flac>` for `<recording-id>`, with the
-//!   image's pins;
-//! - `test_response.json`, `test_ciphertext.bin`, `test_dek.hex`: the same with a key server key
-//!   of this example's own, and the DEK it opens.
-//!
-//! `cargo run --release --example interop -- <out-dir> <flac> <recording-id>`
-
 use std::{env, fs, path::PathBuf};
 
 use audio_verifier_enclave::{

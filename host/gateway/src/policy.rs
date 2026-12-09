@@ -3,16 +3,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use url::{Host, Url};
 
-/// Host suffix of R2's S3 endpoints, `<account-id>.r2.cloudflarestorage.com` and
-/// `<account-id>.<jurisdiction>.r2.cloudflarestorage.com`.
 pub const R2_HOST_SUFFIX: &str = ".r2.cloudflarestorage.com";
 
-/// Which download URLs `/measure` accepts.
 #[derive(Debug, Clone)]
 pub struct UrlPolicy {
-    /// Lowercase suffixes, each starting with `.`; a host must end with one and be longer.
     pub host_suffixes: Vec<String>,
-    /// Accept only `https` on port 443. Off only in tests, which serve plain HTTP locally.
     pub require_https: bool,
 }
 
@@ -26,8 +21,6 @@ impl Default for UrlPolicy {
 }
 
 impl UrlPolicy {
-    /// Parses `raw` and accepts it only if its scheme, port and host are allowed and it carries
-    /// no credentials. IP-literal hosts are refused, since they bypass the resolver's checks.
     pub fn check(&self, raw: &str) -> Result<Url, String> {
         let url = Url::parse(raw).map_err(|error| format!("not a URL: {error}"))?;
         match url.scheme() {
@@ -55,10 +48,6 @@ impl UrlPolicy {
     }
 }
 
-/// Whether `ip` is a public unicast address: not loopback, private, link-local (including
-/// 169.254.169.254, the instance metadata service), shared, documentation, multicast or
-/// reserved. IPv6 accepts only global unicast `2000::/3`, which excludes IPv4-mapped and
-/// NAT64 addresses and AWS's `fd00:ec2::254`, without 6to4, Teredo or documentation ranges.
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),
@@ -87,8 +76,6 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b < 0x0200 || b == 0x0db8))
 }
 
-/// The system resolver, keeping only public addresses. The download connects to the addresses
-/// it returns, so a name cannot pass the check and then connect elsewhere.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PublicResolver;
 

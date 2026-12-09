@@ -1,8 +1,3 @@
-//! Two concurrent 256 MiB bodies, each one frame that never ends, through the real router: each
-//! job stops after its window, so together they cost tens of MiB rather than 512, the
-//! ciphertext of what they read included. This test is alone in its binary, so the process's
-//! peak RSS is its own.
-
 use std::path::Path;
 
 use audio_verifier_enclave::{DECODE_JOB_BYTES, Limits, MAX_FILE_BYTES, app};
@@ -38,9 +33,6 @@ fn peak_rss_kib() -> u64 {
         .expect("VmHWM")
 }
 
-/// STREAMINFO for 4096-sample stereo 16-bit frames of unknown size, one frame header and a FIXED
-/// order-0 subframe with Rice parameter 0, then zeros up to `total` bytes, made in 64 KiB chunks
-/// as the body is read.
 fn unterminated(total: usize) -> Request<Body> {
     let mut head = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -104,7 +96,6 @@ async fn unterminated_frames_cost_a_window_each() {
         let message = value["message"].as_str().expect("message");
         assert!(message.contains("is over 16777215 bytes"), "{message}");
     }
-    // Each job holds at most its decoding bound, and the ciphertext of what it has read.
     assert!(
         grown * 1024 < 2 * 2 * DECODE_JOB_BYTES,
         "peak RSS grew by {grown} KiB"

@@ -1,22 +1,3 @@
-//! `GET /upload`, a WebSocket: the browser's encrypted upload, relayed to the enclave's
-//! `/upload`, and the ciphertext the enclave makes stored in R2 through a presigned `PUT`.
-//!
-//! The caller (the API Worker, through its Workers VPC service) has checked who is uploading
-//! and names the upload in headers: `x-miso-recording-id`, `x-miso-file-size` and
-//! `x-miso-upload-url`, the presigned R2 `PUT` for the ciphertext. The gateway sees only the
-//! client's HPKE ciphertext and the enclave's Tink ciphertext; it never holds a key.
-//!
-//! Messages, text ones JSON:
-//!
-//! 1. gateway: `{ "type": "upload_key", "key": <the enclave's /upload-key> }`.
-//! 2. client: `{ "type": "start", "enc", "recording_id", "file_size", "key_expires_ms" }`,
-//!    the recording and size those of the headers.
-//! 3. client: binary frames `u64be(offset) ‖ seal(chunk)`, in order, each acknowledged by
-//!    `{ "type": "ack", "received": <bytes of the file through it> }` once the enclave's request
-//!    has taken it.
-//! 4. gateway, once the ciphertext is in R2: `{ "type": "done", "measured": <the enclave's
-//!    JSON> }`; or at any point `{ "type": "error", "error", "message" }`. Then it closes.
-
 use std::{io, sync::Arc, time::Duration};
 
 use axum::{
@@ -41,26 +22,18 @@ use crate::{
     walrus,
 };
 
-/// Most plaintext bytes in one frame, the enclave's limit.
 pub const MAX_FRAME_PLAINTEXT: usize = 1 << 20;
 
-/// A frame's offset header and AES-256-GCM tag.
 const FRAME_OVERHEAD: usize = 8 + 16;
 
-/// Largest WebSocket message: a whole frame, or the start message.
 const MAX_MESSAGE: usize = MAX_FRAME_PLAINTEXT + FRAME_OVERHEAD;
 
-/// Records queued for the enclave before the gateway stops reading the socket.
 const QUEUED_RECORDS: usize = 4;
 
-/// How long the client has to send its start message after the key, and each frame after the
-/// last.
 const MESSAGE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The upload the caller authorized, from its headers.
 #[derive(Debug, Clone)]
 struct Target {
-    /// Lowercase hex, without `0x`.
     recording_id: String,
     file_size: u64,
     upload_url: Url,
@@ -74,7 +47,6 @@ fn bare(id: &str) -> String {
     id.strip_prefix("0x").unwrap_or(id).to_ascii_lowercase()
 }
 
-/// A refused upgrade: its status, error code and message.
 type Refusal = (StatusCode, &'static str, String);
 
 impl Target {
@@ -109,7 +81,6 @@ impl Target {
     }
 }
 
-/// Why an upload stopped, as the client is told.
 #[derive(Debug)]
 struct Failure {
     error: String,
@@ -136,7 +107,6 @@ struct Start {
     key_expires_ms: String,
 }
 
-/// The enclave's start record: the client's start without its type.
 #[derive(Serialize)]
 struct StartRecord<'a> {
     enc: &'a str,
@@ -194,7 +164,6 @@ async fn session(gateway: &Gateway, target: Target, mut socket: WebSocket) {
     let _ = socket.send(Message::Close(Some(close))).await;
 }
 
-/// The next message from the client within [`MESSAGE_TIMEOUT`], skipping pings and pongs.
 async fn next(socket: &mut WebSocket) -> Result<Message, Failure> {
     loop {
         match timeout(MESSAGE_TIMEOUT, socket.recv()).await {
@@ -234,7 +203,6 @@ fn enclave_unavailable(message: String) -> Failure {
     Failure::new("enclave_unavailable", message)
 }
 
-/// The upload: the key, the start, the frames to the enclave, and its ciphertext to R2.
 async fn relay(
     gateway: &Gateway,
     target: &Target,
@@ -317,13 +285,11 @@ async fn relay(
     let mut received = 0u64;
     let opened = loop {
         if received == target.file_size {
-            // The whole file has been sent: the enclave's answer is next.
             records = None;
             break timeout(gateway.config.request_timeout, &mut answer).await;
         }
         let message = tokio::select! {
             biased;
-            // The enclave answered before the end: a refusal.
             opened = &mut answer => break Ok(opened),
             message = next(socket) => message?,
         };
@@ -350,7 +316,6 @@ async fn relay(
             ));
         }
         if !queued(&records, record(&frame)).await {
-            // The enclave stopped reading: its answer says why.
             records = None;
             break timeout(gateway.config.request_timeout, &mut answer).await;
         }
@@ -372,8 +337,6 @@ async fn relay(
     store(gateway, target, opened).await
 }
 
-/// The enclave's answer: a measured master's ciphertext stored in R2 and its JSON, or the
-/// enclave's refusal.
 async fn store(gateway: &Gateway, target: &Target, opened: Opened) -> Result<Value, Failure> {
     let status = opened.response.status();
     let content_type = opened.response.headers().get(header::CONTENT_TYPE);
