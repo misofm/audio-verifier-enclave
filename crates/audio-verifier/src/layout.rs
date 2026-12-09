@@ -1,18 +1,9 @@
-//! The channel layout: one speaker position per channel, in channel order, as the codes of the
-//! Move `audio_channel_layout::ChannelLayout`. The codes are the bit positions of the WAVE
-//! channel mask (RFC 9639, section 8.6.2), 0 (front left) to 17 (top rear right), and
-//! [`UNASSIGNED`] for a channel with no speaker position.
-
 use crate::Error;
 
-/// The code of a channel that is not assigned to a speaker position.
 pub const UNASSIGNED: u8 = 255;
 
-/// The highest speaker position RFC 9639 defines, top rear right.
 pub const MAX_SPEAKER: u8 = 17;
 
-/// The Vorbis comment field that overrides the default layout. Its name and value are compared
-/// without regard to ASCII case.
 pub const CHANNEL_MASK_FIELD: &str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK";
 
 const FL: u8 = 0;
@@ -25,10 +16,6 @@ const BC: u8 = 8;
 const SL: u8 = 9;
 const SR: u8 = 10;
 
-/// The default layout of `channels` channels, FLAC's channel assignment (RFC 9639, section
-/// 9.1.3) in the speaker positions libFLAC's reference decoder gives it when it writes WAVE
-/// (`src/flac/decode.c`, masks 0x4, 0x3, 0x7, 0x33, 0x607, 0x60f, 0x70f and 0x63f): mono is
-/// front center, and the "back/surround" pair of five and six channels is side left and right.
 pub fn default_layout(channels: u8) -> Vec<u8> {
     let speakers: &[u8] = match channels {
         1 => &[FC],
@@ -44,10 +31,6 @@ pub fn default_layout(channels: u8) -> Vec<u8> {
     speakers.to_vec()
 }
 
-/// The layout of `channels` channels under a channel mask: each set bit, lowest first, is the
-/// position of the next channel, and channels past the mask's bits are [`UNASSIGNED`]
-/// (RFC 9639: a mask "MAY code for fewer channels than are present", and 0 assigns none).
-/// A mask with more bits than channels, or with bits above [`MAX_SPEAKER`], is refused.
 pub fn masked_layout(channels: u8, mask: u32) -> Result<Vec<u8>, Error> {
     if mask >> (MAX_SPEAKER + 1) != 0 {
         return Err(Error::ChannelMaskBits(mask));
@@ -63,7 +46,6 @@ pub fn masked_layout(channels: u8, mask: u32) -> Result<Vec<u8>, Error> {
     Ok(layout)
 }
 
-/// The layout of `channels` channels: the default, or the one `mask` sets.
 pub fn channel_layout(channels: u8, mask: Option<u32>) -> Result<Vec<u8>, Error> {
     match mask {
         None => Ok(default_layout(channels)),
@@ -71,7 +53,6 @@ pub fn channel_layout(channels: u8, mask: Option<u32>) -> Result<Vec<u8>, Error>
     }
 }
 
-/// Reads a little-endian `u32` length at `*at` and the bytes it counts.
 fn counted<'a>(body: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
     let length = body.get(*at..*at + 4)?;
     let length = u32::from_le_bytes(length.try_into().ok()?) as usize;
@@ -81,7 +62,6 @@ fn counted<'a>(body: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
     Some(bytes)
 }
 
-/// Parses `0x` and hexadecimal digits, either case, leading zeros allowed.
 fn parse_mask(value: &[u8]) -> Option<u32> {
     let digits = value
         .strip_prefix(b"0x")
@@ -100,8 +80,6 @@ fn parse_mask(value: &[u8]) -> Option<u32> {
     u32::from_str_radix(text, 16).ok()
 }
 
-/// Finds the channel mask in a VORBIS_COMMENT block's body, refusing a body whose lengths do
-/// not add up to it exactly, or a mask that is not `0x` and hexadecimal digits.
 pub(crate) fn find_channel_mask(body: &[u8]) -> Result<Option<u32>, Error> {
     let mut at = 0;
     counted(body, &mut at).ok_or(Error::VorbisComment)?;
@@ -170,12 +148,9 @@ mod tests {
 
     #[test]
     fn masks_assign_channels_in_bit_order() {
-        // RFC 9639's examples: one LFE channel; front left and right, top front left and right;
-        // front center, back center, top front center and top rear center.
         assert_eq!(masked_layout(1, 0x8), Ok(vec![3]));
         assert_eq!(masked_layout(4, 0x5003), Ok(vec![0, 1, 12, 14]));
         assert_eq!(masked_layout(4, 0x12104), Ok(vec![2, 8, 13, 16]));
-        // Ambisonics UHJ: two front channels, two unassigned.
         assert_eq!(masked_layout(4, 0x3), Ok(vec![0, 1, 255, 255]));
         assert_eq!(masked_layout(2, 0), Ok(vec![255, 255]));
         assert_eq!(masked_layout(1, 1 << 17), Ok(vec![17]));

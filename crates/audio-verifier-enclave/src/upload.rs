@@ -1,19 +1,3 @@
-//! The encrypted upload: `GET /upload-key` and `POST /upload`. The browser encrypts the FLAC
-//! file to the enclave with HPKE (RFC 9180, base mode, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
-//! AES-256-GCM), so the host and everything in front of it carry only ciphertext.
-//!
-//! The X25519 key is made at boot, inside the enclave, and never leaves it. `/upload-key`
-//! signs its public key with the enclave's per-boot Ed25519 key under [`UPLOAD_KEY_INTENT`],
-//! with an expiry; a client checks the signature and that the Ed25519 key is registered with the
-//! on-chain `EnclavePolicy<AUDIO_VERIFIER>`, then encrypts to it.
-//!
-//! `/upload`'s body is records, each `u32be(length) ‖ bytes`: first the [`StartRecord`] (JSON),
-//! then the frames, each `u64be(offset) ‖ seal(chunk)`, in order, 1 to [`MAX_FRAME_PLAINTEXT`]
-//! bytes of the file each. The HPKE context's sequence numbers are the frames' nonces, and the
-//! associated data is [`frame_aad`] (the offset and whether the frame ends the file), so a
-//! reordered, dropped, repeated, altered or misplaced frame does not open. The plaintext goes
-//! straight into `/measure`'s pipeline; it is never written anywhere.
-
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -40,42 +24,31 @@ use crate::{
     MAX_FILE_BYTES, Service, master::AUDIO_VERIFIER_POLICY, measure, refuse, refuse_status,
 };
 
-/// Intent of the signed `IntentMessage<UploadKeyPayload>`: the enclave's upload key. Intents 0
-/// and 2 are the measurement's; 1 is retired.
 pub const UPLOAD_KEY_INTENT: Intent = Intent(3);
 
-/// The protocol's label: the signed key's `context`, and the start of every HPKE `info`.
 pub const UPLOAD_PROTOCOL: &str = "miso-master-upload-v1";
 
-/// How long a signed upload key is offered for. The key itself lives as long as the boot.
 pub const UPLOAD_KEY_LIFETIME_MS: u64 = 10 * 60 * 1000;
 
-/// Most plaintext bytes in one frame.
 pub const MAX_FRAME_PLAINTEXT: usize = 1 << 20;
 
-/// A frame's offset header.
 pub const FRAME_OFFSET_BYTES: usize = 8;
 
-/// AES-256-GCM's tag, after every sealed chunk.
 pub const FRAME_TAG_BYTES: usize = 16;
 
-/// Largest start record.
 const START_RECORD_BYTES: usize = 4 << 10;
 
-/// Largest frame record.
 const FRAME_RECORD_BYTES: usize = FRAME_OFFSET_BYTES + MAX_FRAME_PLAINTEXT + FRAME_TAG_BYTES;
 
 type Kem = X25519HkdfSha256;
 type Receiver = AeadCtxR<AesGcm256, HkdfSha256, Kem>;
 
-/// The enclave's X25519 upload key.
 pub struct UploadKey {
     secret: <Kem as hpke::Kem>::PrivateKey,
     public: [u8; 32],
 }
 
 impl UploadKey {
-    /// A fresh key from the kernel's randomness, made once per boot.
     pub fn generate() -> Self {
         let mut ikm = [0u8; 32];
         OsRng.fill_bytes(&mut ikm);
@@ -84,50 +57,35 @@ impl UploadKey {
         key
     }
 
-    /// The key `DeriveKeyPair(ikm)` gives, for tests and vectors.
     pub fn from_ikm(ikm: &[u8]) -> Self {
         let (secret, public) = Kem::derive_keypair(ikm);
         let public = public.to_bytes().into();
         Self { secret, public }
     }
 
-    /// The X25519 public key.
     pub fn public_key(&self) -> [u8; 32] {
         self.public
     }
 }
 
-/// BCS layout of the upload key signed under [`UPLOAD_KEY_INTENT`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadKeyPayload {
-    /// [`UPLOAD_PROTOCOL`]'s bytes.
     pub context: Vec<u8>,
-    /// The X25519 public key, 32 bytes.
     pub x25519_public_key: Vec<u8>,
-    /// Until when the key is offered, in milliseconds since the Unix epoch.
     pub expires_ms: u64,
 }
 
-/// The `/upload-key` answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadKeyJson {
-    /// [`UPLOAD_KEY_INTENT`].
     pub intent: u8,
-    /// Signing time, from the enclave clock.
     pub timestamp_ms: u64,
-    /// [`UPLOAD_PROTOCOL`].
     pub context: String,
-    /// The X25519 public key, hex.
     pub x25519_public_key: String,
-    /// Until when the key is offered, as a decimal string.
     pub expires_ms: String,
-    /// Ed25519 signature over the BCS intent message, hex.
     pub signature: String,
-    /// The enclave's Ed25519 public key, hex.
     pub public_key: String,
 }
 
-/// Signs `key`'s public key at `timestamp`, offered for [`UPLOAD_KEY_LIFETIME_MS`].
 pub fn sign_upload_key(
     ctx: &NautilusContext,
     timestamp: Timestamp,
@@ -152,8 +110,6 @@ pub fn sign_upload_key(
     })
 }
 
-/// The HPKE `info` of an upload: [`UPLOAD_PROTOCOL`], the policy, the Recording, the file's
-/// size and the key's expiry, `label ‖ policy (32) ‖ recording (32) ‖ u64be ‖ u64be`.
 pub fn upload_info(
     policy: &[u8; 32],
     recording_id: &[u8; 32],
@@ -169,8 +125,6 @@ pub fn upload_info(
     info
 }
 
-/// A frame's associated data: `u64be(offset) ‖ last`, `last` 1 on the frame that ends the
-/// file, else 0.
 pub fn frame_aad(offset: u64, last: bool) -> [u8; 9] {
     let mut aad = [0u8; 9];
     aad[..8].copy_from_slice(&offset.to_be_bytes());
@@ -178,17 +132,12 @@ pub fn frame_aad(offset: u64, last: bool) -> [u8; 9] {
     aad
 }
 
-/// The pinned policy's object ID.
 pub fn policy_id() -> [u8; 32] {
     measure::object_id(AUDIO_VERIFIER_POLICY).expect("the pinned policy is an object ID")
 }
 
-/// The fixed policy in `vectors/upload_hpke.json`'s `info`, on either network, since the
-/// self-test checks HPKE and not the pin.
 pub const KNOWN_POLICY: &str = "0xeb9fdb274f4edbda86b322cbb876a4f92aa6b9e58964d6d5953ff0cead49160e";
 
-/// `vectors/upload_hpke.json`: an upload of `miso master` in two frames, which `@hpke/core`
-/// seals byte for byte as the enclave expects.
 const KNOWN_ENC: &str = "e3b9708aaa21a7f1e62a95ee28d1e5d60b0fceed6c68599013a54b318e9e0b15";
 const KNOWN_FRAMES: [(u64, &str, &str); 2] = [
     (
@@ -203,7 +152,6 @@ const KNOWN_FRAMES: [(u64, &str, &str); 2] = [
     ),
 ];
 
-/// Opens the known upload, so that a build whose HPKE disagrees refuses to start.
 pub fn self_test() -> Result<(), &'static str> {
     let failed = "self-test failed: HPKE upload";
     let key = UploadKey::from_ikm(&[0x11; 32]);
@@ -231,17 +179,12 @@ pub fn self_test() -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The first record of `/upload`: what the client encrypted to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartRecord {
-    /// The client's HPKE encapsulated key (its ephemeral X25519 public key), hex.
     pub enc: String,
-    /// The Recording the master is sealed to, hex.
     pub recording_id: String,
-    /// The file's bytes, a decimal string.
     pub file_size: String,
-    /// The signed key's `expires_ms`, a decimal string.
     pub key_expires_ms: String,
 }
 
@@ -289,7 +232,6 @@ pub(crate) async fn upload(State(service): State<Arc<Service>>, request: Request
     response
 }
 
-/// Reads and checks the start record, and opens the HPKE context it names.
 #[allow(clippy::result_large_err)]
 async fn start<S>(
     service: &Service,
@@ -352,9 +294,6 @@ where
     Ok((receiver, file_size, recording_id))
 }
 
-/// Opens the frames in order and sends their plaintext to the decoder, until the frame that
-/// ends the file; the body must end there. Anything else is refused, and the decoder is sent a
-/// read error, so it never accepts a partial file.
 #[allow(clippy::result_large_err)]
 async fn deliver<S>(
     records: &mut Records<S>,
@@ -369,7 +308,6 @@ where
     let refused = loop {
         let next = tokio::select! {
             next = records.next(FRAME_RECORD_BYTES) => next,
-            // The decoder has stopped, and its verdict is final: stop reading the body.
             () = sender.closed() => return Ok(()),
         };
         let frame = match next {
@@ -419,11 +357,8 @@ where
     Err(refused)
 }
 
-/// How long a refused upload's body is still read, and thrown away, after the answer: a client
-/// still sending it would otherwise see the connection reset, and could lose the answer.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The body as `u32be(length) ‖ bytes` records.
 struct Records<S> {
     stream: S,
     buffer: BytesMut,
@@ -435,8 +370,6 @@ impl<S> Records<S>
 where
     S: Stream<Item = Result<Bytes, axum::Error>> + Unpin + Send + 'static,
 {
-    /// Reads what is left of the body in the background, for at most [`DRAIN_TIMEOUT`], once the
-    /// answer is on its way.
     fn drain(self) {
         if self.ended {
             return;
@@ -456,7 +389,6 @@ where
         }
     }
 
-    /// Reads until `wanted` bytes are buffered; `false` when the body ended first.
     #[allow(clippy::result_large_err)]
     async fn fill(&mut self, wanted: usize) -> Result<bool, Response> {
         while self.buffer.len() < wanted {
@@ -483,7 +415,6 @@ where
         Ok(true)
     }
 
-    /// The next record, of at most `limit` bytes; `None` when the body ends between records.
     #[allow(clippy::result_large_err)]
     async fn next(&mut self, limit: usize) -> Result<Option<Bytes>, Response> {
         if !self.fill(4).await? {
@@ -507,7 +438,6 @@ where
     }
 }
 
-/// A body of records, for clients and tests: each part prefixed with its `u32be` length.
 pub fn records(parts: &[&[u8]]) -> Body {
     let mut body = Vec::new();
     for part in parts {

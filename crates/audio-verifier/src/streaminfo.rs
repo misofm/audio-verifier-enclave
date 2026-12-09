@@ -3,7 +3,6 @@ use crate::{Error, MAX_DECODED_BYTES, SUPPORTED_BIT_DEPTHS, SUPPORTED_SAMPLE_RAT
 const FLAC_MAGIC: [u8; 4] = *b"fLaC";
 const STREAMINFO_TYPE: u8 = 0;
 const STREAMINFO_LENGTH: u32 = 34;
-/// The `fLaC` marker and the STREAMINFO block, header included.
 pub(crate) const HEADER_LENGTH: usize = 8 + STREAMINFO_LENGTH as usize;
 const MIN_BLOCK_SIZE_OFFSET: usize = 8;
 const MAX_BLOCK_SIZE_OFFSET: usize = 10;
@@ -13,32 +12,20 @@ const PACKED_OFFSET: usize = 18;
 const MD5_OFFSET: usize = 26;
 const MIN_BLOCK_SIZE_FLOOR: u16 = 16;
 
-/// STREAMINFO fields of a FLAC file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StreamInfo {
-    /// Smallest block size in samples, excluding the last block.
     pub min_block_size: u16,
-    /// Largest block size in samples.
     pub max_block_size: u16,
-    /// Smallest frame size in bytes, or 0 if unknown.
     pub min_frame_size: u32,
-    /// Largest frame size in bytes, or 0 if unknown.
     pub max_frame_size: u32,
-    /// Sample rate in hertz.
     pub sample_rate_hz: u32,
-    /// Channel count.
     pub channels: u8,
-    /// Bits per sample.
     pub bit_depth: u8,
-    /// Frames per channel.
     pub total_samples: u64,
-    /// MD5 of the canonical PCM.
     pub md5: [u8; 16],
 }
 
 impl StreamInfo {
-    /// Parses the `fLaC` marker and STREAMINFO from the first [`HEADER_LENGTH`] bytes of a file,
-    /// requiring STREAMINFO to be the first metadata block. Also returns whether it is the last.
     pub(crate) fn parse(bytes: &[u8]) -> Result<(Self, bool), Error> {
         if bytes.len() < HEADER_LENGTH {
             return Err(Error::TooShort(bytes.len()));
@@ -71,7 +58,6 @@ impl StreamInfo {
         Ok((info, block_header & 0x80 != 0))
     }
 
-    /// Applies the attestation rules and the decoded-PCM limit, which STREAMINFO alone decides.
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.md5 == [0; 16] {
             return Err(Error::ZeroMd5);
@@ -101,7 +87,6 @@ impl StreamInfo {
         Ok(())
     }
 
-    /// Bytes per sample in the digested PCM stream, `ceil(bit_depth / 8)`.
     pub(crate) fn bytes_per_sample(&self) -> usize {
         usize::from(self.bit_depth.div_ceil(8))
     }

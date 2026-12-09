@@ -1,8 +1,3 @@
-//! The second half of `/measure`: the enclave's response is its JSON, a newline, then the
-//! ciphertext. The JSON is read, the ciphertext is streamed to a Walrus publisher as it arrives,
-//! and the caller gets the JSON with the publisher's answer once Walrus's blob ID is the one the
-//! enclave signed.
-
 use std::{pin::Pin, time::Duration};
 
 use axum::{
@@ -21,22 +16,15 @@ use crate::{
     refuse,
 };
 
-/// The media type of the enclave's `/measure` response.
 pub const MEASURED_MASTER_TYPE: &str = "application/vnd.miso.measured-master";
 
-/// Largest JSON before the ciphertext; it is about 2 KiB.
 const HEAD_BYTES: usize = 64 << 10;
 
-/// Where and how ciphertexts are stored.
 #[derive(Debug, Clone)]
 pub struct Publisher {
-    /// The publisher's base URL; blobs are `PUT` to `<url>/v1/blobs`.
     pub url: Url,
-    /// Epochs to store each blob for.
     pub epochs: u32,
-    /// The address the publisher sends the `Blob` object to, if not its own.
     pub send_object_to: Option<String>,
-    /// Deadline for one upload, the publisher's answer included.
     pub timeout: Duration,
 }
 
@@ -80,7 +68,6 @@ fn upload_failed(message: String) -> Response {
     refuse(StatusCode::BAD_GATEWAY, "upload_failed", message)
 }
 
-/// The blob ID Walrus answered with: a new blob's, or one already certified.
 fn stored_blob_id(answer: &Value) -> Option<&str> {
     answer
         .pointer("/newlyCreated/blobObject/blobId")
@@ -88,8 +75,6 @@ fn stored_blob_id(answer: &Value) -> Option<&str> {
         .as_str()
 }
 
-/// A measured master's JSON head, its blob ID and ciphertext size, and the ciphertext as it
-/// arrives: exactly `size` bytes, or an error.
 pub(crate) struct Measured {
     pub head: Map<String, Value>,
     pub blob_id: String,
@@ -98,7 +83,6 @@ pub(crate) struct Measured {
     pub _connection: AbortOnDrop,
 }
 
-/// Reads the JSON head of `opened`, a measured master, up to the newline before its ciphertext.
 pub(crate) async fn split(opened: Opened) -> Result<Measured, String> {
     let Opened {
         response,
@@ -152,8 +136,6 @@ pub(crate) async fn split(opened: Opened) -> Result<Measured, String> {
     })
 }
 
-/// Uploads the ciphertext of `opened`, a measured master, and answers its JSON with `walrus`,
-/// the publisher's answer, added; or an error if the upload fails or stores another blob ID.
 pub async fn store(client: &reqwest::Client, publisher: &Publisher, opened: Opened) -> Response {
     let Measured {
         head: mut measured,

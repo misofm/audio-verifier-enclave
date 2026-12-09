@@ -1,11 +1,4 @@
 #!/bin/bash
-# Sets up an Amazon Linux 2023 Nitro parent instance to run the audio verifier enclave.
-# Run as root from a checkout of this repository: host/setup.sh <path-to-nitro.eif> [vCPUs] [MiB]
-# NETWORK (testnet, the default, or mainnet) must be the network the image was built for
-# (`make eif NETWORK=...`). WALRUS_PUBLISHER is the publisher /measure stores ciphertexts with:
-# testnet's public one by default, required on mainnet, which has no public publisher.
-# OPS_KMS_KEY, optional, is the ARN of an AWS KMS secp256k1 key that signs registrations in place
-# of a generated /etc/miso/ops.key.
 set -euo pipefail
 
 eif=${1:?usage: [NETWORK=mainnet WALRUS_PUBLISHER=<url>] host/setup.sh <nitro.eif> [vCPUs] [MiB]}
@@ -49,7 +42,6 @@ case "$publisher" in
 	;;
 esac
 register_env=/etc/miso/audio-verifier.register.env
-# A register file written before NETWORK existed is testnet's.
 if [ -f "$register_env" ]; then
 	registered=$(sed -n 's/^NETWORK=//p' "$register_env")
 	if [ "${registered:-testnet}" != "$network" ]; then
@@ -63,7 +55,6 @@ dnf install -y -q aws-nitro-enclaves-cli golang git gcc
 mkdir -p /etc/miso /opt/miso /opt/src
 printf 'ENCLAVE_CPUS=%s\nENCLAVE_MEMORY_MIB=%s\n' "$cpus" "$memory_mib" > /etc/miso/audio-verifier.env
 printf 'WALRUS_PUBLISHER=%s\n' "$publisher" > /etc/miso/audio-verifier.host.env
-# The allocator reserves room for every enclave on this host: one /etc/miso/<name>.env each.
 total_cpus=$(sed -n 's/^ENCLAVE_CPUS=//p' /etc/miso/*.env | awk '{ s += $1 } END { print s }')
 total_mib=$(sed -n 's/^ENCLAVE_MEMORY_MIB=//p' /etc/miso/*.env | awk '{ s += $1 } END { print s }')
 printf -- '---\nmemory_mib: %s\ncpu_count: %s\n' "$total_mib" "$total_cpus" > /etc/nitro_enclaves/allocator.yaml
@@ -85,8 +76,6 @@ install -m 0755 "$here/gateway/target/release/audio-verifier-host" /usr/local/bi
 install -m 0755 "$here/miso-enclave-register.py" /usr/local/bin/miso-enclave-register
 install -m 0644 "$here/audio-verifier-enclave.service" "$here/argonaut.service" \
 	"$here/audio-verifier-host.service" "$here/miso-enclave-register@.service" /etc/systemd/system/
-# The operations key that signs registrations: an AWS KMS secp256k1 key by ARN (OPS_KMS_KEY,
-# signed with the instance's role; the key never leaves KMS), else an Ed25519 seed in a file.
 if [ -n "${OPS_KMS_KEY:-}" ]; then
 	case "$OPS_KMS_KEY" in
 	arn:aws:kms:*:*:key/*) ops_line="OPS_KMS_KEY=$OPS_KMS_KEY" ;;

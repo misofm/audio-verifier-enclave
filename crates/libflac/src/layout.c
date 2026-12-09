@@ -1,6 +1,3 @@
-/* Compile-time checks that the Rust declarations in ffi.rs match libFLAC's
- * layout. ffi.rs declares only the leading fields it reads. */
-
 #include <stddef.h>
 
 #include "FLAC/stream_decoder.h"

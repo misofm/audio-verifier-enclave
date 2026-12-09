@@ -6,7 +6,6 @@ use libflac::{Error, ErrorStatus, Frame, Handler, StreamInfo, decode};
 const FIXTURE: &[u8] =
     include_bytes!("../../audio-verifier/tests/fixtures/libflac_s16_stereo_44100.flac");
 
-/// Records what libFLAC reports and can fail at a chosen frame.
 #[derive(Default)]
 struct Record {
     info: Option<StreamInfo>,
@@ -96,8 +95,6 @@ fn truncation_never_reaches_the_end_of_the_input() {
     decode(FIXTURE, &mut full).expect("decode");
     let (_, last_start, _, _) = *full.frames.last().expect("frames");
 
-    // libFLAC reports some cuts as lost sync and stops quietly at others; either
-    // way the last complete frame ends before the cut.
     let (mut errors, mut quiet) = (0, 0);
     for len in last_start as usize + 1..FIXTURE.len() {
         match decode(&FIXTURE[..len], &mut Record::default()) {
@@ -158,7 +155,6 @@ fn input_without_streaminfo_is_rejected() {
     assert!(!matches!(error, Error::Handler(_)), "{error:?}");
 }
 
-/// Hands out at most `chunk` bytes per read, then fails at `fail_at` if set.
 struct Chunked<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -255,7 +251,6 @@ fn reader_panic_is_a_read_error() {
 
 #[test]
 fn reader_is_given_zeroed_buffers() {
-    /// Fails if the buffer it is handed holds anything but zeros.
     struct Inspecting<'a>(Chunked<'a>);
 
     impl Read for Inspecting<'_> {

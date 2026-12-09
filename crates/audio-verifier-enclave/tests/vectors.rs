@@ -1,7 +1,3 @@
-//! `vectors/*.json`: fixed payloads, their BCS, intent messages and signatures from the seed
-//! `[7; 32]`, as the route signs them. The Move tests check the audio vector: its payload is
-//! the one of `audio_verifier`'s own `vectors.json`, and so are its BCS and signatures.
-
 use std::path::Path;
 
 use audio_verifier::{AudioFacts, FileStats};
@@ -25,12 +21,9 @@ struct Vector<T> {
     intent_message_hex: String,
     public_key: String,
     signature: String,
-    /// The same payload signed under another intent, which a verifier must reject.
     other_intent_signature: String,
 }
 
-/// A `MasterFilePayload` as JSON: the audio facts as in `audio_intent.json`, and the file's
-/// size and BLAKE3 as in the `/measure` response's `master_file`.
 #[derive(Serialize)]
 struct MasterFileFields {
     audio: AudioJson,
@@ -62,7 +55,6 @@ fn vector<P: Serialize + Clone, T>(
     }
 }
 
-/// Fails, after regenerating it for review, if `vectors/{name}` is not `vector`.
 fn assert_committed<T: Serialize>(name: &str, vector: &Vector<T>) {
     let rendered = serde_json::to_string_pretty(vector).expect("JSON") + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -110,7 +102,6 @@ fn the_route_signs_the_committed_vectors() {
         sign_measurement(&ctx, timestamp, audio.clone(), &file, 285_053_469).expect("sign");
 
     let audio_vector = vector(&ctx, AUDIO_INTENT, Intent(1), &audio, signed.audio.data);
-    // The Move package's vectors, for the same payload.
     assert_eq!(
         audio_vector.payload_bcs_hex,
         "381dd9078c322a4663c392761a0211b527c127b29583851217f948d62131f409021880bb0000005307000000\

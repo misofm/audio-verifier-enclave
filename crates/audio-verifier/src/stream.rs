@@ -8,13 +8,10 @@ const PADDING: u8 = 1;
 const SEEKTABLE: u8 = 3;
 const VORBIS_COMMENT: u8 = 4;
 
-/// Metadata block types that may follow STREAMINFO. None of them can change the decoded audio,
-/// and libFLAC reads past them without reporting them.
 const SKIPPED_BLOCK_TYPES: [u8; 3] = [PADDING, SEEKTABLE, VORBIS_COMMENT];
 
 const SEEK_POINT_LENGTH: u32 = 18;
 
-/// Counts and hashes every byte read through it.
 pub(crate) struct Hashing<R> {
     reader: R,
     len: u64,
@@ -30,7 +27,6 @@ impl<R> Hashing<R> {
         }
     }
 
-    /// The bytes read and their BLAKE3.
     pub(crate) fn finish(self) -> (u64, [u8; 32]) {
         (self.len, self.blake3.finalize().into())
     }
@@ -45,7 +41,6 @@ impl<R: Read> Read for Hashing<R> {
     }
 }
 
-/// Reads up to `buffer.len()` bytes, fewer only at the end of the stream.
 fn fill(reader: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
     let mut filled = 0;
     while filled < buffer.len() {
@@ -59,20 +54,12 @@ fn fill(reader: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
     Ok(filled)
 }
 
-/// The metadata of a file: STREAMINFO, every byte read, and the channel mask, if a
-/// VORBIS_COMMENT block sets one.
 pub(crate) struct Head {
     pub info: StreamInfo,
     pub bytes: Vec<u8>,
     pub channel_mask: Option<u32>,
 }
 
-/// Reads the `fLaC` marker and the metadata.
-///
-/// STREAMINFO must come first. Blocks of [`SKIPPED_BLOCK_TYPES`] may follow it, up to
-/// [`MAX_EXTRA_METADATA_BYTES`] in total with their headers; any other block is rejected.
-/// VORBIS_COMMENT blocks must be well formed, and at most one field among them may be the
-/// channel mask.
 pub(crate) fn read_head(reader: &mut impl Read) -> Result<Head, Error> {
     let mut head = vec![0; HEADER_LENGTH];
     let filled = fill(reader, &mut head)?;
@@ -93,7 +80,6 @@ pub(crate) fn read_head(reader: &mut impl Read) -> Result<Head, Error> {
             return Err(Error::MetadataBlock(block_type));
         }
         let length = u32::from_be_bytes([0, header[1], header[2], header[3]]);
-        // libFLAC parses seek tables even when it skips them, and fails on a partial point.
         if block_type == SEEKTABLE && !length.is_multiple_of(SEEK_POINT_LENGTH) {
             return Err(Error::SeekTableLength(length));
         }

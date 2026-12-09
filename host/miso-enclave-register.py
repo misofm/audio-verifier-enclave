@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""Registers a running enclave's key on its Sui EnclavePolicy.
-
-Fetches the enclave's public key and a fresh Nitro attestation through its host gateway, then
-submits `0x2::nitro_attestation::load_nitro_attestation` and `enclave::register<App>` in one
-transaction signed by the operations key, through Sui GraphQL. The transaction is simulated
-first and sent only if it would succeed. A key already registered at the policy's current
-version is success; one registered at an older version is removed (`remove_stale`) and
-registered again in the same transaction. While the policy's PCRs are not the running image's,
-it checks again every minute, without spending gas, until the policy's admin sets them.
-
-The network is the env file's `GRAPHQL` endpoint (`https://graphql.testnet.sui.io/graphql` or
-`https://graphql.mainnet.sui.io/graphql`), which `host/setup.sh` writes with the policy.
-
-Needs Python 3.9+ and `cryptography`. The operations key is either an AWS KMS secp256k1 signing
-key (`OPS_KMS_KEY`, its ARN: the private key never leaves KMS, and each signature is one
-`aws kms sign` with the instance's role) or a file holding a 32-byte Ed25519 seed as hex,
-readable only by root (`OPS_KEY`). The script prints the operations address, never a key.
-
-    miso-enclave-register.py --env /etc/miso/<enclave>.register.env
-    miso-enclave-register.py --ops-key /etc/miso/ops.key --address   # print the ops address
-"""
 
 import argparse
 import base64
@@ -49,11 +28,11 @@ INVALID_PCRS = 5
 
 
 class Untrusted(Exception):
-    """The policy's PCRs are not the running image's: wait for its admin to set them."""
+    pass
 
 
 class Fatal(Exception):
-    """A failure that retrying would repeat, such as a failed transaction."""
+    pass
 
 
 def uleb(n):
@@ -86,7 +65,6 @@ def u64(n):
 
 
 def type_tag(tag):
-    """BCS TypeTag of a struct type `0xADDR::module::Name` (no type parameters)."""
     address, module, name = tag.split("::")
     return bytes([7]) + addr(address) + string(module) + string(name) + uleb(0)
 
@@ -137,7 +115,6 @@ def sui_address(flag, pk):
 
 
 class FileSigner:
-    """An Ed25519 key from a file of its 32-byte seed in hex (Sui flag 0)."""
 
     def __init__(self, path):
         with open(path) as f:
@@ -150,9 +127,6 @@ class FileSigner:
 
 
 class KmsSigner:
-    """An AWS KMS ECC_SECG_P256K1 key, by ARN (Sui flag 1). Sui's secp256k1 signs SHA-256 of
-    the 32-byte transaction digest, which is KMS's ECDSA_SHA_256 over the digest as a RAW
-    message; KMS's DER signature becomes r || s with s normalised to the lower half."""
 
     def __init__(self, arn):
         self.arn = arn
@@ -207,8 +181,6 @@ def policy_state(policy, enclave_package, pk):
 
 
 def gas_and_expiration(owner, price):
-    """Pays from a SUI coin of at least the budget if the owner has one, else from the
-    owner's address balance, which needs a `ValidDuring` expiration in the current epoch."""
     data = graphql(
         """query($owner: SuiAddress!) {
           chainIdentifier

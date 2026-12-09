@@ -1,8 +1,3 @@
-//! The encrypted master: the file under a fresh DEK ([`crate::tink`]), the Walrus blob ID of
-//! that ciphertext, and the DEK Seal-encrypted under `recording_master_access` to the identity of
-//! the recording and the blob. Every network parameter is pinned here, so it is part of the
-//! image and its PCRs: [`testnet`]'s by default, [`mainnet`]'s with the `mainnet` feature.
-
 use fastcrypto::{groups::bls12381::G2Element, serde_helpers::ToFromByteArray as _};
 use seal_crypto::{EncryptionInput, IBEPublicKeys, ObjectID, seal_encrypt};
 use walrus_core::{
@@ -16,89 +11,55 @@ pub use self::mainnet::*;
 pub use self::testnet::*;
 use crate::tink::KEY_BYTES;
 
-/// Testnet's pins, the image's by default.
 pub mod testnet {
     use std::num::NonZeroU16;
 
-    /// The `recording_master_access` package on testnet whose `seal_approve` (the Recording's
-    /// owner) and `seal_approve_enclave` (an enclave holding the owner's grant for that master)
-    /// guard every DEK: its original package ID, the namespace of every Seal identity.
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
         "0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0";
 
-    /// The `EnclavePolicy<AUDIO_VERIFIER>` on testnet, named in every upload's HPKE `info`: the
-    /// policy a client checked the upload key against.
     pub const AUDIO_VERIFIER_POLICY: &str =
         "0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f";
 
-    /// Walrus testnet's shard count, from the system object
-    /// `0x6c2547cbbc38025cf3adac45f63cb0a8d12ecf777cdc75a4971612bf97fdf6af` (epoch 585,
-    /// November 2026).
     pub const WALRUS_N_SHARDS: NonZeroU16 = NonZeroU16::new(1000).unwrap();
 
-    /// Seal's decentralized testnet key server: one `KeyServer` object whose key a 3-of-5
-    /// committee holds in shares, so a threshold of 1 asks it once.
     pub const SEAL_KEY_SERVER: &str =
         "0xb012378c9f3799fb5b1a7083da74a4069e3c3f1c93de0b27212a5799ce1e1e98";
 
-    /// That key server's BLS12-381 G2 public key, `KeyServerV2.pk` (version 2).
     pub const SEAL_KEY_SERVER_PK: &str = "b8068e916e76791ec188624be83cabe2563719ed991a9732e54e8a\
         04271037bc5f3b35356b2f9e22b3f5aa84856800f219bc7472422ffcaced0c921f43b4f192662deb294c063\
         9dbf0e2d00ade5483bcae7c70b25f9c8a1d3d21130ce441febe";
 }
 
-/// Mainnet's pins, the image's with the `mainnet` feature.
 pub mod mainnet {
     use std::num::NonZeroU16;
 
-    /// The `recording_master_access` package on mainnet whose `seal_approve` (the Recording's
-    /// owner) and `seal_approve_enclave` (an enclave holding the owner's grant for that master)
-    /// guard every DEK: its original package ID, the namespace of every Seal identity.
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
         "0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e";
 
-    /// The `EnclavePolicy<AUDIO_VERIFIER>` of `audio_verifier`
-    /// `0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4` on mainnet, named in
-    /// every upload's HPKE `info`: the policy a client checked the upload key against.
     pub const AUDIO_VERIFIER_POLICY: &str =
         "0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e";
 
-    /// Walrus mainnet's shard count, from the system object
-    /// `0x2134d52768ea07e8c43570ef975eb3e4c27a39fa6396bef985b5abc58d03ddd2` (epoch 44,
-    /// November 2026).
     pub const WALRUS_N_SHARDS: NonZeroU16 = NonZeroU16::new(1000).unwrap();
 
-    /// Seal's decentralized mainnet key server: one `KeyServer` object whose key a 5-of-8
-    /// committee holds in shares, so a threshold of 1 asks it once.
     pub const SEAL_KEY_SERVER: &str =
         "0x686098f1439237fff9f36b99c7329683c22979d2005c2465cb891acb012a7595";
 
-    /// That key server's BLS12-381 G2 public key, `KeyServerV2.pk` (version 2).
     pub const SEAL_KEY_SERVER_PK: &str = "aa2bc42ff27451d38d83f491d05ca200b20a0bf5704e48c4b02fdd\
         4d33397556b4e3e8a2467cd129b469ae314879dee817a804590d4aeca548124da68cc8f4d90cc3fdacc3b30\
         936a393938eb4bb2315e91b0dc8ab704ceae22c314c6ef91198";
 }
 
-/// Walrus's encoding type, RedStuff over Reed-Solomon, walrus-core's `DEFAULT_ENCODING`.
 pub const WALRUS_ENCODING: EncodingType = EncodingType::RS2;
 
-/// Key servers that must answer for the DEK: on either network, one committee behind one key.
 pub const SEAL_THRESHOLD: u8 = 1;
 
-/// The associated data of every master's ciphertext: none. The DEK encrypts one file only, and
-/// the blob ID, the natural binding, is a hash of the ciphertext itself.
 pub const MASTER_ASSOCIATED_DATA: &[u8] = b"";
 
-/// The pinned parameters, parsed.
 #[derive(Debug, Clone)]
 pub struct Pins {
-    /// The Seal policy package.
     pub package: ObjectID,
-    /// The Seal key server.
     pub key_server: ObjectID,
-    /// Its public key.
     pub key_server_pk: G2Element,
-    /// The Walrus encoding.
     pub walrus: EncodingConfig,
 }
 
@@ -108,12 +69,10 @@ fn object_id(hex_id: &str) -> ObjectID {
 }
 
 impl Pins {
-    /// The image's pins.
     pub fn pinned() -> Self {
         Self::with_package(RECORDING_MASTER_ACCESS_PACKAGE)
     }
 
-    /// The image's pins, with another policy package, for tests.
     pub fn with_package(package: &str) -> Self {
         let pk: [u8; 96] = hex::decode(SEAL_KEY_SERVER_PK)
             .expect("the pinned key is hex")
@@ -127,7 +86,6 @@ impl Pins {
         }
     }
 
-    /// The Walrus blob ID of `blob` at the pinned shard count and encoding.
     pub fn blob_id(&self, blob: &[u8]) -> Result<BlobId, String> {
         debug_assert_eq!(WALRUS_ENCODING, DEFAULT_ENCODING);
         self.walrus
@@ -136,10 +94,6 @@ impl Pins {
             .map_err(|error| error.to_string())
     }
 
-    /// Seal-encrypts `dek` under the policy package, for the key server at the threshold, to
-    /// the identity [`identity`] of `recording_id` and `blob_id`: the `EncryptedObject`'s BCS.
-    /// The DEK is the AES-256-GCM plaintext with empty associated data, as `@mysten/seal`'s
-    /// `encrypt` does by default.
     pub fn seal_dek(
         &self,
         recording_id: &[u8; 32],
@@ -162,9 +116,6 @@ impl Pins {
     }
 }
 
-/// The Seal identity of a master after the package ID, as `recording_master_access` checks it:
-/// `bcs(recording_id: address) ‖ bcs(blob_id: u256)`, the recording's 32 object ID bytes, then
-/// the blob ID's 32 bytes, which are Walrus's own and the little-endian `u256`.
 pub fn identity(recording_id: &[u8; 32], blob_id: &BlobId) -> [u8; 64] {
     let mut id = [0; 64];
     id[..32].copy_from_slice(recording_id);
@@ -172,7 +123,6 @@ pub fn identity(recording_id: &[u8; 32], blob_id: &BlobId) -> [u8; 64] {
     id
 }
 
-/// Formats 32 little-endian bytes as a decimal `u256`.
 pub fn u256_le_decimal(bytes: &[u8; 32]) -> String {
     let mut limbs: Vec<u8> = bytes.iter().rev().copied().collect();
     let mut digits = Vec::new();
@@ -192,8 +142,6 @@ pub fn u256_le_decimal(bytes: &[u8; 32]) -> String {
     String::from_utf8(digits).expect("ASCII digits")
 }
 
-/// Blob IDs at 1,000 shards that the `walrus blob-id --n-shards 1000` CLI printed for three
-/// fixtures, committed with this repository's first Walrus encoder.
 pub const KNOWN_BLOB_IDS: [(&str, &[u8], &str); 3] = [
     (
         "s16_stereo_44100.flac",
@@ -255,7 +203,6 @@ mod tests {
             seal_decrypt(&object, &keys(&full_id), Some(&public)).expect("opens"),
             dek
         );
-        // Neither the blob alone nor another recording's identity opens it.
         for other in [blob_id.0.to_vec(), identity(&[0x78; 32], &blob_id).to_vec()] {
             let other = create_full_id(&pins.package.into_inner(), &other);
             assert!(seal_decrypt(&object, &keys(&other), Some(&public)).is_err());
@@ -292,8 +239,6 @@ mod tests {
         assert_eq!(WALRUS_ENCODING, DEFAULT_ENCODING);
     }
 
-    /// Both networks' pins, whichever the build selects: 32-byte IDs, a key on G2, and the
-    /// 1,000 shards that [`KNOWN_BLOB_IDS`] were computed at.
     #[test]
     fn both_networks_pins_parse() {
         let networks = [
@@ -353,7 +298,6 @@ mod tests {
         assert_eq!(SEAL_KEY_SERVER_PK, mainnet::SEAL_KEY_SERVER_PK);
     }
 
-    /// `seal_identity` of the Move package's `vectors.json`.
     #[test]
     fn the_identity_is_the_recording_then_the_blob() {
         let blob_id: BlobId = "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA"

@@ -17,7 +17,6 @@ pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(fixture_path(name)).expect("fixture")
 }
 
-/// Whether `ffmpeg` runs, for the optional cross-checks against an independent decoder.
 pub fn has_ffmpeg() -> bool {
     Command::new("ffmpeg")
         .arg("-version")
@@ -198,12 +197,9 @@ pub struct Synth {
     pub frame_edits: Vec<(usize, FrameEdit)>,
 }
 
-/// A deliberate fault in one frame's header; CRCs are computed after it.
 #[derive(Debug, Clone)]
 pub enum FrameEdit {
-    /// Replaces the coded frame or sample number with these bytes.
     CodedNumber(Vec<u8>),
-    /// Flips the blocking strategy bit, keeping the coded number.
     FlipBlocking,
 }
 
@@ -407,7 +403,6 @@ impl BitWriter {
         }
     }
 
-    /// Writes `count` zero bits, whole bytes at a time where it can.
     pub fn zeros(&mut self, mut count: usize) {
         while self.filled != 0 && count > 0 {
             self.write(0, 1);

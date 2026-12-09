@@ -1,10 +1,4 @@
 #!/bin/sh
-# Rebuilds crates/libflac/flac-1.5.0 from the libFLAC 1.5.0 release archive: checks the
-# archive's SHA-256, copies each file the vendored tree holds (the stream decoder's sources and
-# the headers they include) from it, and applies crates/libflac/patches in order. A clean
-# `git status` afterwards shows that the tree is the release plus the patches.
-#
-# usage: scripts/vendor-libflac.sh path/to/flac-1.5.0.tar.xz
 set -eu
 
 archive=$1

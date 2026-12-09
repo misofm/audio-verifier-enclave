@@ -1,12 +1,3 @@
-// Checks the enclave's output with the browser's code: app-v2's `src/posts/tink.ts` decrypts the
-// ciphertexts, and app-v2's `@mysten/seal` parses the sealed DEK and loads the pinned key server
-// from the network. Usage: node interop/check.mjs <app-v2 checkout> <out-dir> <flac> <recording-id>
-// with NETWORK=mainnet for output of the mainnet pins (`--features mainnet`); testnet by default.
-//
-// tink.ts is the app's file with one change: its segment size, 65,536 bytes for posts, is set
-// to 1,048,576 (`AES256_GCM_HKDF_1MB`). The script refuses a tink.ts that does not declare it
-// exactly once.
-
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -43,7 +34,6 @@ const NETWORK = process.env.NETWORK || 'testnet';
 if (!Object.hasOwn(NETWORKS, NETWORK)) throw new Error(`NETWORK must be testnet or mainnet, not ${NETWORK}`);
 const { SEAL_PACKAGE, KEY_SERVER, AGGREGATOR, PINNED_PK } = NETWORKS[NETWORK];
 
-// 1. Tink: app-v2's tink.ts at 1 MiB segments.
 const source = readFileSync(join(appDir, 'src/posts/tink.ts'), 'utf8');
 const declaration = 'export const SEGMENT_BYTES = 65_536;';
 assert.equal(source.split(declaration).length, 2, 'tink.ts declares SEGMENT_BYTES once');
@@ -71,7 +61,6 @@ assert.deepEqual(Buffer.from(streamed), flac);
 await assert.rejects(tink.decryptBytes(dek, new Uint8Array([1]), master));
 console.log(`tink.ts: decrypted the /measure ciphertext of ${flacPath} to the file, whole and streamed`);
 
-// 2. Seal: the sealed DEK as @mysten/seal parses it.
 const { EncryptedObject, SealClient } = await load('@mysten/seal');
 const { fromHex, toHex } = await load('@mysten/sui/utils');
 const { SuiGrpcClient } = await load('@mysten/sui/grpc');
@@ -89,17 +78,14 @@ assert.ok(sealed.ciphertext.Aes256Gcm, 'AES-256-GCM DEM');
 assert.equal(sealed.ciphertext.Aes256Gcm.blob.length, 48);
 assert.deepEqual([...sealed.ciphertext.Aes256Gcm.aad], []);
 console.log(`@mysten/seal: package ${sealed.packageId}, identity ${sealed.id}, server ${sealed.services[0][0]}, threshold ${sealed.threshold}`);
-// The u256 decimal is the same number as the base64url bytes read little-endian.
 assert.equal(BigInt('0x' + Buffer.from(blobIdBytes).reverse().toString('hex')).toString(), response.audio.blob_id_u256);
 
-// 3. The key server, from the network through @mysten/seal: the pinned key is its key.
 const suiClient = new SuiGrpcClient({ network: NETWORK, baseUrl: `https://fullnode.${NETWORK}.sui.io:443` });
 const client = new SealClient({ suiClient, serverConfigs: [{ objectId: KEY_SERVER, weight: 1, aggregatorUrl: AGGREGATOR }], verifyKeyServers: false });
 const servers = await client.getKeyServers();
 const server = servers.get(KEY_SERVER);
 assert.equal(toHex(server.pk), PINNED_PK);
 console.log(`@mysten/seal: ${NETWORK} key server ${server.name} (${server.serverType}) has the pinned key`);
-// And the SDK's own encryption to it has the enclave's shape.
 const own = await client.encrypt({ threshold: 1, packageId: SEAL_PACKAGE, id: identity, data: new Uint8Array(32) });
 const parsed = EncryptedObject.parse(own.encryptedObject);
 assert.equal(own.encryptedObject.length, fromHex(response.audio.sealed_dek).length);

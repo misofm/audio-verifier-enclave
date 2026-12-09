@@ -1,8 +1,3 @@
-//! One file of nearly 256 MiB through the real router, decoded, encrypted, given its blob ID,
-//! sealed and sent: the job's peak must stay within `MEASURE_JOB_BYTES`. The file is white
-//! noise that ffmpeg makes; without ffmpeg the test is skipped. It is alone in its binary, so
-//! the process's peak RSS is its own.
-
 use std::process::Command;
 
 use audio_verifier_enclave::{Limits, MAX_FILE_BYTES, MEASURE_JOB_BYTES, app};
@@ -64,7 +59,6 @@ async fn a_256_mib_master_fits_its_job() {
         FakeAttestor::default(),
     );
     let router = app(ctx, Limits::new(1));
-    // The file is read as the body is, so the process holds no copy of it.
     let mut file = std::fs::File::open(&path).expect("noise");
     let chunks = futures_util::stream::poll_fn(move |_| {
         let mut chunk = vec![0; 256 << 10];

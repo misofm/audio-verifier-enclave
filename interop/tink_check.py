@@ -1,6 +1,3 @@
-"""Decrypts the enclave's ciphertexts with Google's Tink for Python, as AES256_GCM_HKDF_1MB keys
-built from the raw DEK. Usage: python3 interop/tink_check.py <out-dir> <flac>"""
-
 import io
 import json
 import pathlib

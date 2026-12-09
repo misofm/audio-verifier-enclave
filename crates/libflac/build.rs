@@ -1,7 +1,3 @@
-//! Compiles libFLAC's stream decoder from `flac-1.5.0/`, vendored by
-//! `scripts/vendor-libflac.sh`. The configuration is passed as defines rather
-//! than through a generated `config.h`, so the build needs only a C compiler.
-
 use std::env;
 
 const SOURCES: [&str; 10] = [
@@ -43,9 +39,6 @@ fn main() {
         .define("CPU_IS_LITTLE_ENDIAN", flag(!big_endian))
         .define("WORDS_BIGENDIAN", flag(big_endian));
 
-    // x86-64 gets libFLAC's runtime CPU detection, which selects the BMI2 Rice
-    // decoder when the host has it, even under a generic `-C target-cpu`.
-    // Other targets build the portable C paths.
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
         build
             .define("FLAC__CPU_X86_64", "1")

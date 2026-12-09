@@ -1,7 +1,3 @@
-//! The service on TCP `127.0.0.1:3000` with a fixed test identity and a fake attestor, for local
-//! runs of the gateway: `cargo run --release --example dev_server`. Its signatures verify with
-//! no registered enclave, so never expose it. The image's pins are used unchanged.
-
 use std::{
     error::Error,
     net::{Ipv4Addr, SocketAddr},
