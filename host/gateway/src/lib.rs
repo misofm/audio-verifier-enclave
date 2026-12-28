@@ -26,7 +26,9 @@ use http_body::{Body, Frame, SizeHint};
 use http_body_util::{BodyExt as _, Empty, Full, LengthLimitError, Limited};
 use reqwest::{dns::Resolve, redirect};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use tokio::{sync::Semaphore, time::timeout};
+use url::Url;
 
 pub use enclave::Enclave;
 pub use policy::{PublicResolver, R2_HOST_SUFFIX, UrlPolicy, is_public};
@@ -146,6 +148,7 @@ fn describe(error: reqwest::Error) -> String {
 struct MeasureBody {
     url: String,
     recording_id: String,
+    upload_url: Option<String>,
 }
 
 fn is_object_id(value: &str) -> bool {
@@ -162,17 +165,18 @@ async fn measure(State(gateway): State<Arc<Gateway>>, request: Request) -> Respo
         );
     };
     let deadline = gateway.config.request_timeout;
-    let opened = match timeout(deadline, measure_within_deadline(&gateway, request)).await {
-        Ok(Ok(opened)) => opened,
-        Ok(Err(response)) => return response,
-        Err(_) => {
-            return refuse(
-                StatusCode::GATEWAY_TIMEOUT,
-                "request_timeout",
-                format!("the request took longer than {deadline:?}"),
-            );
-        }
-    };
+    let (opened, upload_url) =
+        match timeout(deadline, measure_within_deadline(&gateway, request)).await {
+            Ok(Ok(measured)) => measured,
+            Ok(Err(response)) => return response,
+            Err(_) => {
+                return refuse(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    "request_timeout",
+                    format!("the request took longer than {deadline:?}"),
+                );
+            }
+        };
     let content_type = opened.response.headers().get(header::CONTENT_TYPE);
     let measured = opened.response.status() == StatusCode::OK
         && content_type.is_some_and(|value| value.as_bytes() == MEASURED_MASTER_TYPE.as_bytes());
@@ -181,6 +185,19 @@ async fn measure(State(gateway): State<Arc<Gateway>>, request: Request) -> Respo
             Ok(Ok(response)) => response,
             Ok(Err(message)) => enclave_unavailable(message),
             Err(_) => enclave_unavailable("reading the enclave's answer timed out".into()),
+        };
+    }
+    if let Some(upload_url) = upload_url {
+        return match put_ciphertext(&gateway, upload_url, opened).await {
+            Ok(head) => (StatusCode::OK, Json(Value::Object(head))).into_response(),
+            Err((error, message)) => {
+                eprintln!("[measure] {error}: {message}");
+                let status = match error {
+                    "request_timeout" => StatusCode::GATEWAY_TIMEOUT,
+                    _ => StatusCode::BAD_GATEWAY,
+                };
+                refuse(status, error, message)
+            }
         };
     }
     let publisher = &gateway.config.publisher;
@@ -199,11 +216,52 @@ async fn measure(State(gateway): State<Arc<Gateway>>, request: Request) -> Respo
     }
 }
 
+/// Streams a measured master's ciphertext to a presigned R2 `PUT` and answers the enclave's JSON
+/// once R2 has it.
+async fn put_ciphertext(
+    gateway: &Gateway,
+    url: Url,
+    opened: enclave::Opened,
+) -> Result<Map<String, Value>, (&'static str, String)> {
+    let walrus::Measured {
+        head,
+        size,
+        ciphertext,
+        _connection,
+        ..
+    } = walrus::split(opened)
+        .await
+        .map_err(|message| ("enclave_unavailable", message))?;
+    let put = gateway
+        .client
+        .put(url)
+        .header(header::CONTENT_LENGTH, size)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(reqwest::Body::wrap_stream(ciphertext))
+        .send();
+    let answer = timeout(gateway.config.publisher.timeout, put)
+        .await
+        .map_err(|_| {
+            (
+                "request_timeout",
+                "storing the ciphertext timed out".to_owned(),
+            )
+        })?
+        .map_err(|error| ("upload_failed", describe(error)))?;
+    if !answer.status().is_success() {
+        let status = answer.status();
+        let text = answer.text().await.unwrap_or_default();
+        let excerpt: String = text.chars().take(300).collect();
+        return Err(("upload_failed", format!("R2 answered {status}: {excerpt}")));
+    }
+    Ok(head)
+}
+
 #[allow(clippy::result_large_err)]
 async fn measure_within_deadline(
     gateway: &Gateway,
     request: Request,
-) -> Result<enclave::Opened, Response> {
+) -> Result<(enclave::Opened, Option<Url>), Response> {
     let bytes = read_small(request, MEASURE_BODY_BYTES).await?;
     let body: MeasureBody = serde_json::from_slice(&bytes).map_err(|error| {
         refuse(
@@ -219,11 +277,12 @@ async fn measure_within_deadline(
             "recording_id must be a 32-byte hex object ID",
         ));
     }
-    let url = gateway
-        .config
-        .policy
-        .check(&body.url)
-        .map_err(|message| refuse(StatusCode::BAD_REQUEST, "url_not_allowed", message))?;
+    let check = |url: &str| {
+        let checked = gateway.config.policy.check(url);
+        checked.map_err(|message| refuse(StatusCode::BAD_REQUEST, "url_not_allowed", message))
+    };
+    let url = check(&body.url)?;
+    let upload_url = body.upload_url.as_deref().map(check).transpose()?;
     let download = gateway
         .client
         .get(url)
@@ -260,14 +319,15 @@ async fn measure_within_deadline(
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .body(body)
         .expect("the request is well formed");
-    gateway
+    let opened = gateway
         .enclave
         .open(request)
         .await
         .map_err(|message| match failure.get() {
             Some(failure) => download_failed(failure.clone()),
             None => enclave_unavailable(message),
-        })
+        })?;
+    Ok((opened, upload_url))
 }
 
 async fn attest(State(gateway): State<Arc<Gateway>>, request: Request) -> Response {

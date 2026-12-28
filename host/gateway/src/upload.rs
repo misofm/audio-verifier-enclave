@@ -18,8 +18,8 @@ use tokio::{sync::mpsc, time::timeout};
 use url::Url;
 
 use crate::{
-    Gateway, MAX_FILE_BYTES, MEASURED_MASTER_TYPE, describe, enclave::Opened, is_object_id, refuse,
-    walrus,
+    Gateway, MAX_FILE_BYTES, MEASURED_MASTER_TYPE, enclave::Opened, is_object_id, put_ciphertext,
+    refuse,
 };
 
 pub const MAX_FRAME_PLAINTEXT: usize = 1 << 20;
@@ -355,32 +355,7 @@ async fn store(gateway: &Gateway, target: &Target, opened: Opened) -> Result<Val
             message: field("message").unwrap_or_else(|| format!("the enclave answered {status}")),
         });
     }
-    let walrus::Measured {
-        head,
-        size,
-        ciphertext,
-        _connection,
-        ..
-    } = walrus::split(opened).await.map_err(enclave_unavailable)?;
-    let put = gateway
-        .client
-        .put(target.upload_url.clone())
-        .header(header::CONTENT_LENGTH, size)
-        .header(header::CONTENT_TYPE, "application/octet-stream")
-        .body(reqwest::Body::wrap_stream(ciphertext))
-        .send();
-    let answer = timeout(gateway.config.publisher.timeout, put)
-        .await
-        .map_err(|_| Failure::new("request_timeout", "storing the ciphertext timed out"))?
-        .map_err(|error| Failure::new("upload_failed", describe(error)))?;
-    if !answer.status().is_success() {
-        let status = answer.status();
-        let text = answer.text().await.unwrap_or_default();
-        let excerpt: String = text.chars().take(300).collect();
-        return Err(Failure::new(
-            "upload_failed",
-            format!("R2 answered {status}: {excerpt}"),
-        ));
-    }
+    let stored = put_ciphertext(gateway, target.upload_url.clone(), opened).await;
+    let head = stored.map_err(|(error, message)| Failure::new(error, message))?;
     Ok(Value::Object(head))
 }
