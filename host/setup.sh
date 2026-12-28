@@ -17,9 +17,9 @@ testnet)
 	publisher=${WALRUS_PUBLISHER:-https://publisher.walrus-testnet.walrus.space}
 	;;
 mainnet)
-	policy=0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e
-	app=0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4::audio_verifier::AUDIO_VERIFIER
-	enclave_package=0x7914545ac251592310fd47fb3a70cdc2b30c233ca0e38b15b5494f30bb0df0ce
+	policy=0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a
+	app=0xf985fdc1a51c6fbb0c58f0efa2849d39b46196acb93423b787b5f7a1fe46c117::audio_verifier::AUDIO_VERIFIER
+	enclave_package=0x293444b56abd61d02f54945ed53183cf4a47c60725912137ff79ae1a2c3521e4
 	graphql=https://graphql.mainnet.sui.io/graphql
 	publisher=${WALRUS_PUBLISHER:?WALRUS_PUBLISHER is required on mainnet: the URL of your Walrus publisher}
 	;;

@@ -127,8 +127,8 @@ An upload is not resumed. The measurement, the encryption under the DEK and the 
 
 | Pin | Testnet | Mainnet |
 |---|---|---|
-| `recording_master_access` (`RECORDING_MASTER_ACCESS_PACKAGE`) | `0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0` | `0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e` |
-| `EnclavePolicy<AUDIO_VERIFIER>` (`AUDIO_VERIFIER_POLICY`) | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
+| `recording_master_access` (`RECORDING_MASTER_ACCESS_PACKAGE`) | `0x192a6e2f8cd7fbd40bedd4e0101fb371e5824a3fd9df6bb34281047b80f447b0` | `0xbe6424b6e6c8426bbaa8cdff96d208f476aad300b9cec29bf7118033803b71ae` |
+| `EnclavePolicy<AUDIO_VERIFIER>` (`AUDIO_VERIFIER_POLICY`) | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a` |
 | Walrus shards (`WALRUS_N_SHARDS`) | 1,000 (system object `0x6c2547cb…f6af`, epoch 585) | 1,000 (system object `0x2134d527…ddd2`, epoch 44) |
 | Seal key server (`SEAL_KEY_SERVER`) | `0xb012378c9f3799fb5b1a7083da74a4069e3c3f1c93de0b27212a5799ce1e1e98`, 3-of-5 | `0x686098f1439237fff9f36b99c7329683c22979d2005c2465cb891acb012a7595`, 5-of-8 |
 | Its public key (`SEAL_KEY_SERVER_PK`) | `b8068e91…41febe` | `aa2bc42f…f91198` |
@@ -178,7 +178,7 @@ No Move package consumes intent 2. An off-chain verifier rebuilds `MasterFilePay
 
 ## Use on Sui
 
-Publish the [`audio_verifier` Move package](https://github.com/misofm/framework/tree/main/audio_verifier), configure its enclave policy, and register an attested enclave. Store the ciphertext on Walrus (Miso's API does, from R2, checking the blob ID), then pass `audio`'s fields, `blob_id_u256` as the `blob_id`, the timestamp and the signature to `audio_verifier::audio_verifier::verify_audio(policy, recording_id, channels, bit_depth, sample_rate_hz, samples_per_channel, pcm_digest, channel_layout, blob_id, sealed_dek, pk, timestamp_ms, signature)`, and attach the returned `Audio` to the Recording with `recording_master::add_master` in the same transaction. See its [README](https://github.com/misofm/framework/tree/main/audio_verifier) for the API and policy setup. On testnet, `audio_verifier` is `0x106dbacc9ef3c4d3dc987b04f3c9798976ae32899f1bd145ef944f065515f360` and its `EnclavePolicy` `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f`; on mainnet, `0x11f24c8cd2aa5dd42580c6799922a6197b2ef6a93cff2f64b6bb8f86ffdc47e4` and `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e`.
+Publish the [`audio_verifier` Move package](https://github.com/misofm/framework/tree/main/audio_verifier), configure its enclave policy, and register an attested enclave. Store the ciphertext on Walrus (Miso's API does, from R2, checking the blob ID), then pass `audio`'s fields, `blob_id_u256` as the `blob_id`, the timestamp and the signature to `audio_verifier::audio_verifier::verify_audio(policy, recording_id, channels, bit_depth, sample_rate_hz, samples_per_channel, pcm_digest, channel_layout, blob_id, sealed_dek, pk, timestamp_ms, signature)`, and attach the returned `Audio` to the Recording with `recording_master::add_master` in the same transaction. See its [README](https://github.com/misofm/framework/tree/main/audio_verifier) for the API and policy setup. On testnet, `audio_verifier` is `0x106dbacc9ef3c4d3dc987b04f3c9798976ae32899f1bd145ef944f065515f360` and its `EnclavePolicy` `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f`; on mainnet, `0xf985fdc1a51c6fbb0c58f0efa2849d39b46196acb93423b787b5f7a1fe46c117` and `0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a`.
 
 ## Run in an enclave
 
@@ -210,9 +210,9 @@ NETWORK=mainnet WALRUS_PUBLISHER=<publisher URL> host/setup.sh out/mainnet/nitro
 
 | | Testnet | Mainnet |
 |---|---|---|
-| `POLICY` | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e` |
-| `APP` | `0x106dbacc…5f360::audio_verifier::AUDIO_VERIFIER` | `0x11f24c8c…c47e4::audio_verifier::AUDIO_VERIFIER` |
-| `ENCLAVE_PACKAGE` | `0x5e8908d576c3df487e6de59a4d3782c76aa49371ba0fef2dfe0f8bc884384a22` | `0x7914545ac251592310fd47fb3a70cdc2b30c233ca0e38b15b5494f30bb0df0ce` |
+| `POLICY` | `0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f` | `0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a` |
+| `APP` | `0x106dbacc…5f360::audio_verifier::AUDIO_VERIFIER` | `0xf985fdc1…6c117::audio_verifier::AUDIO_VERIFIER` |
+| `ENCLAVE_PACKAGE` | `0x5e8908d576c3df487e6de59a4d3782c76aa49371ba0fef2dfe0f8bc884384a22` | `0x293444b56abd61d02f54945ed53183cf4a47c60725912137ff79ae1a2c3521e4` |
 | `GRAPHQL` | `https://graphql.testnet.sui.io/graphql` | `https://graphql.mainnet.sui.io/graphql` |
 | `WALRUS_PUBLISHER` | `https://publisher.walrus-testnet.walrus.space` unless set | required: there is no public mainnet publisher, so name yours, as reachable from the instance |
 

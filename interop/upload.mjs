@@ -12,7 +12,7 @@ const { blake3 } = await import(pathToFileURL(join(sdkDir, 'node_modules/@noble/
 
 const POLICIES = {
   testnet: '0x09efc256dd069c475bdc828016ff01e5915b3664613ca4c93270bfbeb111de3f',
-  mainnet: '0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e',
+  mainnet: '0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a',
 };
 const NETWORK = process.env.NETWORK || 'testnet';
 if (!Object.hasOwn(POLICIES, NETWORK)) throw new Error(`NETWORK must be testnet or mainnet, not ${NETWORK}`);

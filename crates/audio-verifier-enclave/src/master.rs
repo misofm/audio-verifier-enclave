@@ -34,10 +34,10 @@ pub mod mainnet {
     use std::num::NonZeroU16;
 
     pub const RECORDING_MASTER_ACCESS_PACKAGE: &str =
-        "0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e";
+        "0xbe6424b6e6c8426bbaa8cdff96d208f476aad300b9cec29bf7118033803b71ae";
 
     pub const AUDIO_VERIFIER_POLICY: &str =
-        "0x7d5d2a995a4b243c408c3cf09f8f037211161494c3636f668696c844031fda1e";
+        "0xed8131294900a71d17d7f3af37d3f3a7c742575b6c85f8e9e45053a0c2d4aa7a";
 
     pub const WALRUS_N_SHARDS: NonZeroU16 = NonZeroU16::new(1000).unwrap();
 
