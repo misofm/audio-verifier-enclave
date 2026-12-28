@@ -22,7 +22,7 @@ const NETWORKS = {
       '19bc7472422ffcaced0c921f43b4f192662deb294c0639dbf0e2d00ade5483bcae7c70b25f9c8a1d3d21130ce441febe',
   },
   mainnet: {
-    SEAL_PACKAGE: '0x82ffb3f8b1bb24e25d3611b9b8c8778b548fb38b123e714629031f18e34cab9e',
+    SEAL_PACKAGE: '0xbe6424b6e6c8426bbaa8cdff96d208f476aad300b9cec29bf7118033803b71ae',
     KEY_SERVER: '0x686098f1439237fff9f36b99c7329683c22979d2005c2465cb891acb012a7595',
     AGGREGATOR: 'https://seal-aggregator-mainnet.mystenlabs.com',
     PINNED_PK:

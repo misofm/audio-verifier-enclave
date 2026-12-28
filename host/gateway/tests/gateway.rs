@@ -50,6 +50,7 @@ impl Resolve for FixedResolver {
 struct R2 {
     sent: AtomicU64,
     dropped: AtomicBool,
+    kept: Mutex<Vec<Received>>,
 }
 
 struct DropFlag(Arc<R2>);
@@ -115,6 +116,30 @@ fn fake_r2(state: Arc<R2>) -> Router {
             get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/file")]) }),
         )
         .route("/missing", get(|| async { StatusCode::NOT_FOUND }))
+        .route(
+            "/kept",
+            axum::routing::put(|State(r2): State<Arc<R2>>, request: Request| async move {
+                let query = request.uri().query().unwrap_or_default().to_owned();
+                let length = request
+                    .headers()
+                    .get(header::CONTENT_LENGTH)
+                    .map(|value| value.to_str().unwrap().to_owned());
+                let bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                r2.kept
+                    .lock()
+                    .unwrap()
+                    .push((length, query, bytes.to_vec()));
+            }),
+        )
+        .route(
+            "/denied",
+            axum::routing::put(|request: Request| async {
+                let _ = axum::body::to_bytes(request.into_body(), usize::MAX).await;
+                (StatusCode::FORBIDDEN, "AccessDenied")
+            }),
+        )
         .with_state(state)
 }
 
@@ -287,6 +312,15 @@ impl Setup {
         self.post("/measure", body).await
     }
 
+    async fn measure_to(&self, upload_url: &str) -> (StatusCode, Value) {
+        let body = json!({
+            "url": "http://account.r2.test/file",
+            "recording_id": RECORDING_ID,
+            "upload_url": upload_url,
+        });
+        self.post("/measure", body.to_string()).await
+    }
+
     async fn post(&self, route: &str, body: String) -> (StatusCode, Value) {
         let response = reqwest::Client::new()
             .post(format!("http://{}{route}", self.gateway))
@@ -338,6 +372,51 @@ async fn measure_streams_the_file_in_and_the_ciphertext_to_walrus() {
     assert_eq!(stored[0].0.as_deref(), Some(size.as_str()));
     assert_eq!(stored[0].1, "epochs=2&permanent=true");
     assert!(stored[0].2 == ciphertext(&file()));
+}
+
+#[tokio::test]
+async fn measure_with_an_upload_url_keeps_the_ciphertext_in_r2_and_never_asks_walrus() {
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = unused.local_addr().unwrap();
+    drop(unused);
+    let setup = setup_with(false, |config| {
+        config.publisher.url = format!("http://{addr}").parse().unwrap();
+    })
+    .await;
+    let (status, body) = setup
+        .measure_to("http://account.r2.test/kept?X-Amz-Signature=ab")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let size = (FILE_LEN + 16).to_string();
+    assert_eq!(
+        body,
+        json!({
+            "audio": { "len": FILE_LEN, "blob_id": BLOB_ID },
+            "ciphertext_size": size,
+            "public_key": "ab",
+        })
+    );
+    let kept = setup.r2.kept.lock().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].0.as_deref(), Some(size.as_str()));
+    assert_eq!(kept[0].1, "X-Amz-Signature=ab");
+    assert!(kept[0].2 == ciphertext(&file()));
+}
+
+#[tokio::test]
+async fn an_upload_url_that_is_refused_or_not_r2_fails_without_walrus() {
+    let setup = setup().await;
+    let (status, body) = setup.measure_to("http://account.r2.test/denied").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["error"], "upload_failed");
+    assert!(body["message"].as_str().unwrap().contains("AccessDenied"));
+    assert!(!body["message"].as_str().unwrap().contains("r2.test"));
+    let measured = setup.enclave.measured.lock().unwrap().len();
+    let (status, body) = setup.measure_to("http://evil.test/kept").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "url_not_allowed");
+    assert_eq!(setup.enclave.measured.lock().unwrap().len(), measured);
+    assert!(setup.publisher.stored.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
